@@ -19,7 +19,7 @@
 // All the definitions of special fields are in other include.
 // Nothing of this should depend on GMP or MPREAL or FLINT or whatever.
 //
-//  All mpreal are in mpreal_related.h
+//  All mpreal are in MprealConversion.h
 
 //
 // UniversalScalarConversion and TYPE_CONVERSION

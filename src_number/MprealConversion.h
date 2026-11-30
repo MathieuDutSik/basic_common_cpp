@@ -2,8 +2,9 @@
 #ifndef SRC_NUMBER_MPREALCONVERSION_H_
 #define SRC_NUMBER_MPREALCONVERSION_H_
 
-// mpreal 3.6.8 calls mpfr_get_prec on a temporary, which the macro version
-// of MPFR 4 refuses
+// mpreal up to 3.6.8 calls mpfr_get_prec on a temporary, which the macro
+// version of MPFR 4 refuses. Not needed with the vendored 3.7.2, kept for
+// an older mpreal.h found first on the include path.
 #ifndef MPFR_USE_NO_MACRO
 #define MPFR_USE_NO_MACRO
 #endif

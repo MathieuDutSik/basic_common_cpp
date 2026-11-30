@@ -45,7 +45,7 @@ LIBS		= -lm $(GMP_CXX_LINK) $(BOOST_LINK)
 # MPFR, with the mpfrc++ wrapper of ExternalLib (MprealConversion.h).
 MPFR_INCDIR	?= $(GMP_INCDIR)
 MPFR_LINK	?= -lmpfr
-CFLAGS		+= -I$(MPFR_INCDIR) -I../ExternalLib/mpfrc++-3.6.8
+CFLAGS		+= -I$(MPFR_INCDIR) -I../ExternalLib/mpfrc++-3.7.2
 LIBS		+= $(MPFR_LINK)
 
 # Optional flint arithmetic: build with `make ENABLE_FLINT_SUPPORT=1`.
