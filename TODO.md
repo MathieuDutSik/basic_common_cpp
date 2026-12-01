@@ -38,7 +38,7 @@ Investigation (2026-07) into the cost of the fused-multiply-add pattern
 | `Rational<long>`            |   173 |     173 |     173 | (neutral)
 | `QuadField<mpq_class, 3>`   |   866 |     985 | **811** |
 
-### Findings
+### Current Findings
 
 1. **gmpxx does NOT fuse `acc += a*b`.** For `mpz_class`/`mpq_class` it
    materializes a freshly-allocated temporary for `a*b` every iteration, so the
