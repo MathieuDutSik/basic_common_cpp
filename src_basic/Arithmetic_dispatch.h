@@ -82,24 +82,29 @@ struct ArithmeticDispatch {
         return true;
     return false;
   }
-  // The namelist documentation of a key choosing among the entries. The
-  // default is the first of l_preferred that is compiled in, and only the
-  // compiled entries are listed.
-  std::string doc(std::vector<std::string> const &l_preferred) const {
+  // The first of l_preferred that is compiled in: the default of a program
+  // whose arithmetics depend on the build (see DISABLE_GMP_ARITHMETIC).
+  std::string first_compiled(std::vector<std::string> const &l_preferred) const {
     for (auto &name : l_preferred) {
       if (has(name)) {
-        std::ostringstream os;
-        os << "Default: " << name << "\n";
-        os << "The arithmetic used for the computation. Possible values:\n";
-        print_descriptions(os);
-        std::string str = os.str();
-        str.pop_back(); // the final newline
-        return str;
+        return name;
       }
     }
     std::cerr << "ArithmeticDispatch: none of the preferred names is "
                  "compiled\n";
     throw TerminalException{1};
+  }
+  // The namelist documentation of a key choosing among the entries. The
+  // default is the first of l_preferred that is compiled in, and only the
+  // compiled entries are listed.
+  std::string doc(std::vector<std::string> const &l_preferred) const {
+    std::ostringstream os;
+    os << "Default: " << first_compiled(l_preferred) << "\n";
+    os << "The arithmetic used for the computation. Possible values:\n";
+    print_descriptions(os);
+    std::string str = os.str();
+    str.pop_back(); // the final newline
+    return str;
   }
   void run(std::string const &name) const {
     for (auto &entry : entries) {

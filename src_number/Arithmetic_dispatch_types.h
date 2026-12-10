@@ -26,7 +26,10 @@
     auto f = [&]<typename T>() -> void { process<T>(...); };
   Each optional type is registered under the macro that compiles it
   (ENABLE_BOOST_TYPES, ENABLE_FLINT_SUPPORT, QUADRATIC_FIELDS), so that the
-  printed list is the compiled one.
+  printed list is the compiled one. The GMP types are registered unless
+  DISABLE_GMP_ARITHMETIC is defined: a build with flint can leave them out,
+  which halves its compilation. GMP itself stays linked, since mpz_class is
+  used elsewhere (e.g. the group orders) and flint is built on it.
 */
 
 // The rational fields: mpq_class, the boost ones, fmpq_class. The type run
@@ -34,8 +37,10 @@
 // implementation of the GMP rationals (e.g. the boost bindings for Oscar).
 template <typename Tmpq = mpq_class, typename F>
 void add_rational_arithmetics(ArithmeticDispatch &dispatch, F f) {
+#ifndef DISABLE_GMP_ARITHMETIC
   dispatch.add("mpq_class", "rational arithmetic over GMP mpq_class",
                [f]() -> void { f.template operator()<Tmpq>(); });
+#endif
 #ifdef ENABLE_BOOST_TYPES
   dispatch.add("mpq_rational",
                "rational arithmetic over boost::multiprecision::mpq_rational",
@@ -58,8 +63,10 @@ void add_rational_arithmetics(ArithmeticDispatch &dispatch, F f) {
 // a number of programs: gmp, gmp_boost, multi_boost, flint.
 template <typename F>
 void add_rational_arithmetics_by_library(ArithmeticDispatch &dispatch, F f) {
+#ifndef DISABLE_GMP_ARITHMETIC
   dispatch.add("gmp", "rational arithmetic over GMP mpq_class",
                [f]() -> void { f.template operator()<mpq_class>(); });
+#endif
 #ifdef ENABLE_BOOST_TYPES
   dispatch.add("gmp_boost",
                "rational arithmetic over boost::multiprecision::mpq_rational",
@@ -85,9 +92,11 @@ void add_rational_arithmetics_by_library(ArithmeticDispatch &dispatch, F f) {
 template <bool with_boost = true, typename F>
 void add_rational_integer_arithmetics_by_library(ArithmeticDispatch &dispatch,
                                                  F f) {
+#ifndef DISABLE_GMP_ARITHMETIC
   dispatch.add("gmp", "GMP mpq_class and mpz_class", [f]() -> void {
     f.template operator()<mpq_class, mpz_class>();
   });
+#endif
 #ifdef ENABLE_BOOST_TYPES
   if constexpr (with_boost) {
     dispatch.add("gmp_boost",
@@ -122,11 +131,22 @@ std::string doc_rational_integer_arithmetics_by_library() {
   return dispatch.doc({"flint", "gmp"});
 }
 
+// The default of the programs whose arithmetic was gmp before
+// DISABLE_GMP_ARITHMETIC existed: gmp, or flint in a build without gmp.
+inline std::string default_rational_integer_arithmetic_by_library() {
+  ArithmeticDispatch dispatch;
+  add_rational_integer_arithmetics_by_library<false>(
+      dispatch, []<typename T, typename Tint>() -> void {});
+  return dispatch.first_compiled({"gmp", "flint"});
+}
+
 // The integer rings: mpz_class, the boost ones, fmpz_class.
 template <typename F>
 void add_integer_arithmetics(ArithmeticDispatch &dispatch, F f) {
+#ifndef DISABLE_GMP_ARITHMETIC
   dispatch.add("mpz_class", "integer arithmetic over GMP mpz_class",
                [f]() -> void { f.template operator()<mpz_class>(); });
+#endif
 #ifdef ENABLE_BOOST_TYPES
   dispatch.add("mpz_int",
                "integer arithmetic over boost::multiprecision::mpz_int",
