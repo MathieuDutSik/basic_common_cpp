@@ -962,6 +962,54 @@ inline void NearestInteger(mpq_class const &xI, long &xO) {
   xO = xO_q.get_num().get_si();
 }
 
+/*
+  The try-types of NumberTheoryTryInt.h and the gmp types. A value that does
+  not fit into int64_t raises TryIntException, on which the caller reruns
+  the computation over the exact type; a non-integral rational is an error,
+  as for mpz_class. The conversions out of the try-type are exact.
+ */
+template <class Pol>
+inline void TYPE_CONVERSION(stc<mpz_class> const &a1, TryIntGen<Pol> &a2) {
+  if (!a1.val.fits_slong_p())
+    throw TryIntException{1};
+  a2 = TryIntGen<Pol>(static_cast<int64_t>(a1.val.get_si()));
+}
+
+template <class Pol>
+inline void TYPE_CONVERSION(stc<mpq_class> const &a1, TryIntGen<Pol> &a2) {
+  Termination_mpq_not_integer(a1);
+  mpz_class a1_z = a1.val.get_num();
+  TYPE_CONVERSION(stc<mpz_class>{a1_z}, a2);
+}
+
+template <class Pol>
+inline void TYPE_CONVERSION(stc<TryIntGen<Pol>> const &a1, mpz_class &a2) {
+  a2 = convert_mpz_class_int64_t(a1.val.get_const_val());
+}
+
+template <class Pol>
+inline void TYPE_CONVERSION(stc<TryIntGen<Pol>> const &a1, mpq_class &a2) {
+  a2 = convert_mpz_class_int64_t(a1.val.get_const_val());
+}
+
+template <class Pol>
+inline void FloorInteger(mpq_class const &xI, TryIntGen<Pol> &xO) {
+  mpq_class xO_q = Floor_mpq(xI);
+  TYPE_CONVERSION(stc<mpq_class>{xO_q}, xO);
+}
+
+template <class Pol>
+inline void CeilInteger(mpq_class const &xI, TryIntGen<Pol> &xO) {
+  mpq_class xO_q = Ceil_mpq(xI);
+  TYPE_CONVERSION(stc<mpq_class>{xO_q}, xO);
+}
+
+template <class Pol>
+inline void NearestInteger(mpq_class const &xI, TryIntGen<Pol> &xO) {
+  mpq_class xO_q = NearestInteger_rni(xI);
+  TYPE_CONVERSION(stc<mpq_class>{xO_q}, xO);
+}
+
 namespace boost::serialization {
 
 // mpq_class

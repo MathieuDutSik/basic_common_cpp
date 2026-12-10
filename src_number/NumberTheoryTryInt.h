@@ -359,6 +359,11 @@ inline void TYPE_CONVERSION(stc<TryIntGen<Pol>> const &a1, int64_t &a2) {
   a2 = a1.val.get_const_val();
 }
 
+template <class Pol>
+inline void TYPE_CONVERSION(stc<TryIntGen<Pol>> const &a1, double &a2) {
+  a2 = static_cast<double>(a1.val.get_const_val());
+}
+
 // Traits: same profile as SafeInt64, for both flavours.
 
 template <class Pol> struct is_implementation_of_Z<TryIntGen<Pol>> {
@@ -474,6 +479,34 @@ template <class Pol> inline size_t get_bit(TryIntGen<Pol> const &x) {
   int64_t const &val = x.get_const_val();
   return get_bit(val);
 }
+
+// The sign normalization of the Hermite normal form, as for the other
+// implementations of Z.
+template <class Pol>
+inline TryIntGen<Pol> CanonicalizationUnit(TryIntGen<Pol> const &eVal) {
+  if (eVal < 0)
+    return TryIntGen<Pol>(-1);
+  return TryIntGen<Pol>(1);
+}
+
+// The hash of the value. It is the hash of NumberTheoryGmp.h for mpz_class,
+// the low 64 bits of the absolute value, so that a hashed container of
+// try-type vectors is traversed in the same order as the one of the same
+// vectors over mpz_class: a computation run over the try-type then gives
+// the same answer as over mpz_class, also where that answer depends on the
+// order of traversal.
+namespace std {
+template <class Pol> struct hash<TryIntGen<Pol>> {
+  std::size_t operator()(const TryIntGen<Pol> &val) const {
+    int64_t const &v = val.get_const_val();
+    uint64_t u = static_cast<uint64_t>(v);
+    if (v < 0) {
+      u = uint64_t(0) - u;
+    }
+    return static_cast<std::size_t>(u);
+  }
+};
+}  // namespace std
 
 // clang-format off
 #endif  // SRC_NUMBER_NUMBERTHEORYTRYINT_H_

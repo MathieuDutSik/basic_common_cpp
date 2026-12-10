@@ -1761,6 +1761,52 @@ inline void NearestInteger(fmpq_class const &xI, long &xO) {
   xO = xO_q.get_num().get_si();
 }
 
+// The try-types and the flint types, see NumberTheoryGmp.h for the design.
+template <class Pol>
+inline void TYPE_CONVERSION(stc<fmpz_class> const &a1, TryIntGen<Pol> &a2) {
+  if (!fmpz_fits_si(a1.val.get_fmpz_t()))
+    throw TryIntException{1};
+  a2 = TryIntGen<Pol>(static_cast<int64_t>(fmpz_get_si(a1.val.get_fmpz_t())));
+}
+
+template <class Pol>
+inline void TYPE_CONVERSION(stc<fmpq_class> const &a1, TryIntGen<Pol> &a2) {
+  Termination_fmpq_not_integer(a1);
+  fmpz_class a1_z = a1.val.get_num();
+  TYPE_CONVERSION(stc<fmpz_class>{a1_z}, a2);
+}
+
+template <class Pol>
+inline void TYPE_CONVERSION(stc<TryIntGen<Pol>> const &a1, fmpz_class &a2) {
+  fmpz_set_si(a2.get_fmpz_t(), static_cast<slong>(a1.val.get_const_val()));
+}
+
+template <class Pol>
+inline void TYPE_CONVERSION(stc<TryIntGen<Pol>> const &a1, fmpq_class &a2) {
+  fmpq_set_si(a2.get_fmpq_t(), static_cast<slong>(a1.val.get_const_val()), 1);
+}
+
+template <class Pol>
+inline void FloorInteger(fmpq_class const &xI, TryIntGen<Pol> &xO) {
+  fmpz_class xO_z;
+  FloorInteger(xI, xO_z);
+  TYPE_CONVERSION(stc<fmpz_class>{xO_z}, xO);
+}
+
+template <class Pol>
+inline void CeilInteger(fmpq_class const &xI, TryIntGen<Pol> &xO) {
+  fmpz_class xO_z;
+  CeilInteger(xI, xO_z);
+  TYPE_CONVERSION(stc<fmpz_class>{xO_z}, xO);
+}
+
+template <class Pol>
+inline void NearestInteger(fmpq_class const &xI, TryIntGen<Pol> &xO) {
+  fmpz_class xO_z;
+  NearestInteger(xI, xO_z);
+  TYPE_CONVERSION(stc<fmpz_class>{xO_z}, xO);
+}
+
 namespace boost::serialization {
 
 // fmpq_class
