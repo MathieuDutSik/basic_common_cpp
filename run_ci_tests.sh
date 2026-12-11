@@ -110,5 +110,7 @@ run_step "Test_SubspaceCompletion" ./src_matrix/Test_SubspaceCompletion mpz_clas
 run_step "Test_MatrixMod" ./src_matrix/Test_MatrixMod mpz_class
 run_step "Test_EigenFlintProduct" ./CI_tests/EigenFlintProduct/run_test.sh
 
+run_step "Test_GraphMinor" ./CI_tests/GraphMinor/run_test.sh
+
 echo
 echo "CI test sequence completed successfully."

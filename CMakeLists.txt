@@ -422,6 +422,7 @@ set(
   GRAPH_CanonicComputation
   GRAPH_ComputeAutGroup
   GRAPH_TestMinor
+  GRAPH_TestMinorCorrectness
   TestPadic
 )
 foreach(target IN LISTS GRAPH_PROGRAMS)

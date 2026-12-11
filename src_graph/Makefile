@@ -1,4 +1,4 @@
-PROGRAM		= GRAPH_EnumerateDistanceSembedding GRAPH_EnumerateShortCycles GRAPH_TestCanonicComputation GRAPH_CanonicComputation GRAPH_ComputeAutGroup GRAPH_TestMinor TestPadic
+PROGRAM		= GRAPH_EnumerateDistanceSembedding GRAPH_EnumerateShortCycles GRAPH_TestCanonicComputation GRAPH_CanonicComputation GRAPH_ComputeAutGroup GRAPH_TestMinor GRAPH_TestMinorCorrectness TestPadic
 #PROGRAM		= GRAPH_ComputeAutGroup
 
 OBJECTS		= $(PROGRAM:%=%.o)
