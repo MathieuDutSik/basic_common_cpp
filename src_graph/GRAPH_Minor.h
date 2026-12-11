@@ -45,6 +45,10 @@
 //     H that is not yet realized has to be in B_h or B_h';
 //   * for every edge {h, h'} of H there must be an edge {x, y} of G with h in
 //     D(x) and h' in D(y);
+//   * if all vertices are used, an edge budget: the edges inside the branch
+//     sets (at least |B_h| - 1 plus the cycle rank of the fixed part) and
+//     the edges between fixed branch sets that do not realize a new edge of
+//     H must leave at least |E(H)| edges;
 //   * the symmetries of H coming from twins (vertices with the same
 //     neighborhood) are broken by requiring min(B_a) < min(B_b).
 //   The values are tried by first starting new branch sets, then growing the
@@ -423,6 +427,7 @@ struct MinorCSP {
   bool allow_unused;
   size_t n;
   size_t k;
+  size_t n_edge;
   // work arrays
   std::vector<size_t> bfs;
   std::vector<uint32_t> mark;
@@ -433,7 +438,9 @@ struct MinorCSP {
       : G(_G), T(_T), stats(_stats), allow_unused(_allow_unused), n(_G.n),
         k(_T.k), bfs(_G.n), mark(_G.n, 0), disc(_G.n), low(_G.n), sub(_G.n),
         cut(_G.n), it_pos(_G.n), parent(_G.n), is_root(_G.n, 0),
-        is_target(_G.n, 0) {}
+        is_target(_G.n, 0), uf(_G.n) {
+    n_edge = G.nb_edge();
+  }
 
   static Tmask bit(size_t h) { return Tmask(1) << h; }
   static bool is_single(Tmask m) { return m != 0 && (m & (m - 1)) == 0; }
@@ -702,8 +709,65 @@ struct MinorCSP {
         return false;
       if (static_cast<size_t>(std::popcount(unrooted)) > n_free)
         return false;
+      if (!allow_unused && !edge_budget(D))
+        return false;
       return true;
     }
+  }
+
+  // Edge budget, when all vertices are used. A branch set B_h contains at
+  // least |B_h| - 1 + r_h edges, where r_h is the cycle rank of the subgraph
+  // induced by its fixed vertices. Edges between two fixed branch sets that
+  // are not adjacent in H, or that repeat an already realized edge of H, do
+  // not realize anything. The remaining edges have to realize all of E(H).
+  std::vector<size_t> uf;
+  size_t find_uf(size_t x) {
+    while (uf[x] != x) {
+      uf[x] = uf[uf[x]];
+      x = uf[x];
+    }
+    return x;
+  }
+  bool edge_budget(std::vector<Tmask> const &D) {
+    std::vector<size_t> lab(n, MINOR_UNUSED);
+    for (size_t v = 0; v < n; v++) {
+      uf[v] = v;
+      if (is_single(D[v]) && (D[v] & MASK_UNUSED) == 0)
+        lab[v] = static_cast<size_t>(std::countr_zero(D[v]));
+    }
+    std::vector<uint8_t> seen_pair(k * k, 0);
+    size_t n_wasted = 0;
+    size_t n_internal = 0;
+    size_t n_merge = 0;
+    for (size_t v = 0; v < n; v++) {
+      size_t h = lab[v];
+      if (h == MINOR_UNUSED)
+        continue;
+      for (auto &u : G.adj[v]) {
+        size_t h2 = lab[u];
+        if (u < v || h2 == MINOR_UNUSED)
+          continue;
+        if (h2 == h) {
+          n_internal++;
+          size_t r1 = find_uf(v), r2 = find_uf(u);
+          if (r1 != r2) {
+            uf[r1] = r2;
+            n_merge++;
+          }
+        } else if ((T.adj_mask[h] & bit(h2)) == 0) {
+          n_wasted++;
+        } else {
+          size_t idx = std::min(h, h2) * k + std::max(h, h2);
+          if (seen_pair[idx])
+            n_wasted++;
+          seen_pair[idx] = 1;
+        }
+      }
+    }
+    // sum of the cycle ranks = internal edges - (fixed vertices - components)
+    size_t sum_rank = n_internal - n_merge;
+    size_t n_lost = (n - k) + sum_rank + n_wasted;
+    return n_edge >= n_lost + T.nb_edge;
   }
 
   // Determines the labels, and which classes are satisfied: non-empty,
