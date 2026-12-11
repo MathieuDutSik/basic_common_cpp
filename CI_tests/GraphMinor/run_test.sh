@@ -1,12 +1,15 @@
 #!/bin/bash
-# Correctness tests of src_graph/GRAPH_Minor.h: minors and induced minors.
+# Correctness tests of src_graph/GRAPH_Minor.h: minors, induced minors and
+# topological minors.
 #
 # This builds and drives src_graph/GRAPH_TestMinorCorrectness:
 #   * examples:  small instances with known answers, among them the doctests
-#                of Graph.minor in SageMath, the cycles and the chordal
-#                graphs (which have no induced minor C_4);
+#                of Graph.minor and Graph.topological_minor in SageMath, the
+#                cycles, the chordal graphs (which have no induced minor C_4),
+#                subdivisions of complete graphs and stars;
 #   * random:    random small graphs compared with a brute force
-#                enumeration, for minors and induced minors;
+#                enumeration, for minors, induced minors and topological
+#                minors;
 #   * families:  two families of minor-minimal graphs. For each family
 #                (X_i), X_i is not a minor of X_j for i != j, and X_i - e and
 #                X_i / e contain no X_j as a minor.

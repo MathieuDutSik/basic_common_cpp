@@ -1,21 +1,25 @@
 // Copyright (C) 2026 Mathieu Dutour Sikiric <mathieu.dutour@gmail.com>
-// Correctness tests of GRAPH_Minor.h (minors and induced minors).
+// Correctness tests of GRAPH_Minor.h (minors, induced minors and
+// topological minors).
 //
 // GRAPH_TestMinorCorrectness examples
 //   Small instances with known answers, among them the doctests of
-//   Graph.minor in SageMath and facts on cycles and chordal graphs.
+//   Graph.minor and Graph.topological_minor in SageMath and facts on cycles,
+//   chordal graphs, subdivisions and stars.
 //
 // GRAPH_TestMinorCorrectness random [seed] [n_test]
-//   Random small graphs, compared with a brute force enumeration of all the
-//   labelings. Also checks the invariance under relabeling and that an
-//   induced minor is a minor.
+//   Random small graphs, compared with a brute force enumeration (of all the
+//   labelings for minors, of the branch vertices and paths for topological
+//   minors). Also checks the invariance under relabeling, that an induced
+//   or topological minor is a minor, and that topological minors and minors
+//   coincide when the maximum degree of H is at most 3.
 //
 // GRAPH_TestMinorCorrectness families [File1] ... [FileN]
 //   The graphs X_1, ..., X_N are a family of minor-minimal graphs for a
 //   minor-closed property (e.g. the 35 forbidden minors of the projective
 //   plane). Then:
-//   * X_i is a minor and an induced minor of a relabeling of X_i and of the
-//     graph X_i with all the edges subdivided;
+//   * X_i is a minor, an induced minor and a topological minor of a
+//     relabeling of X_i and of the graph X_i with all the edges subdivided;
 //   * X_i is not a minor of X_j for i != j;
 //   * X_i - e and X_i / e do not contain any X_j as a minor.
 //
@@ -188,7 +192,77 @@ struct Tester {
     }
     return result;
   }
+
+  bool check_topo(Tgr const &G, Tgr const &H, int expected,
+                  std::string const &what) {
+    n_call++;
+    std::optional<TopologicalMinorModel> opt =
+        GRAPH_FindTopologicalMinorModel(G, H, os);
+    if (opt && !GRAPH_IsTopologicalMinorModel(G, H, *opt)) {
+      std::cerr << "FAIL: incorrect topological model for " << what << "\n";
+      n_fail++;
+    }
+    bool result = opt.has_value();
+    if (expected != -1 && result != static_cast<bool>(expected)) {
+      std::cerr << "FAIL: " << what << " topological result=" << result
+                << " expected=" << expected << "\n";
+      n_fail++;
+    }
+    return result;
+  }
 };
+
+size_t max_degree(Tgr const &G) {
+  size_t d = 0;
+  for (size_t v = 0; v < G.GetNbVert(); v++)
+    d = std::max(d, G.Adjacency(v).size());
+  return d;
+}
+
+// Brute force for topological minors: all the injective maps of V(H) into
+// V(G), then all the simple paths for the edges of H, one after the other.
+bool brute_force_topo(Tgr const &G, Tgr const &H) {
+  size_t n = G.GetNbVert(), k = H.GetNbVert();
+  if (k > n)
+    return false;
+  Tedges l_edge_H = get_edges(H);
+  std::vector<size_t> phi(k);
+  std::vector<uint8_t> used(n, 0);
+  std::function<bool(size_t)> route = [&](size_t ie) -> bool {
+    if (ie == l_edge_H.size())
+      return true;
+    size_t src = phi[l_edge_H[ie].first], dst = phi[l_edge_H[ie].second];
+    std::function<bool(size_t)> dfs = [&](size_t v) -> bool {
+      for (auto &u : G.Adjacency(v)) {
+        if (u == dst && route(ie + 1))
+          return true;
+        if (used[u])
+          continue;
+        used[u] = 1;
+        if (dfs(u))
+          return true;
+        used[u] = 0;
+      }
+      return false;
+    };
+    return dfs(src);
+  };
+  std::function<bool(size_t)> place = [&](size_t h) -> bool {
+    if (h == k)
+      return route(0);
+    for (size_t v = 0; v < n; v++) {
+      if (used[v])
+        continue;
+      used[v] = 1;
+      phi[h] = v;
+      if (place(h + 1))
+        return true;
+      used[v] = 0;
+    }
+    return false;
+  };
+  return place(0);
+}
 
 bool brute_force(Tgr const &G, Tgr const &H, bool induced) {
   size_t n = G.GetNbVert(), k = H.GetNbVert();
@@ -270,6 +344,25 @@ void test_examples(Tester &tester) {
       n_c4_minor++;
   }
   std::cerr << "chordal graphs with a C4 minor: " << n_c4_minor << " / 20\n";
+  // SageMath doctests of Graph.topological_minor
+  tester.check_topo(Petersen, K4, 1, "topological K4 in Petersen");
+  tester.check_topo(Petersen, K33, 1, "topological K33 in Petersen");
+  tester.check_topo(from_edges(20, l_tree), K3, 0, "topological K3 in tree");
+  // Petersen has a minor K5 but no topological minor K5 (it is cubic).
+  tester.check_topo(Petersen, K5, 0, "topological K5 in Petersen");
+  for (size_t kk = 4; kk <= 7; kk++) {
+    Tgr Kk = complete_graph(kk);
+    tester.check_topo(subdivide_all(Kk), Kk, 1,
+                      "topological K" + std::to_string(kk) + " in subdivision");
+    tester.check_topo(delete_edge(subdivide_all(Kk), 0), Kk, 0,
+                      "topological K" + std::to_string(kk) +
+                          " in subdivision minus an edge");
+  }
+  // K_{1,4} is a topological minor iff there is a vertex of degree >= 4.
+  for (size_t iter = 0; iter < 30; iter++) {
+    Tgr G = random_graph(8 + iter % 10, 0.1 + 0.02 * (iter % 10), rng);
+    tester.check_topo(G, star, max_degree(G) >= 4, "topological K_{1,4}");
+  }
   // K_n: minors and induced minors coincide.
   tester.check(Petersen, K5, true, 1, "induced K5 in Petersen");
   tester.check(grid_graph(4, 4), K4, true, 1, "induced K4 in grid 4x4");
@@ -297,6 +390,31 @@ void test_random(Tester &tester, size_t seed, size_t n_test) {
       std::cerr << "FAIL: induced minor but not minor in " << what << "\n";
       tester.n_fail++;
     }
+    bool expected_topo = brute_force_topo(G, H);
+    tester.check_topo(G, H, expected_topo, what);
+    tester.check_topo(relabel(G, rng), relabel(H, rng), expected_topo,
+                      what + " (relabeled)");
+    if (expected_topo && !res_minor) {
+      std::cerr << "FAIL: topological minor but not minor in " << what << "\n";
+      tester.n_fail++;
+    }
+  }
+  // Topological minors with a vertex of degree 4 in H, where the conversion
+  // from a minor model can fail and the dedicated search is used.
+  for (size_t i_test = 0; i_test < n_test / 4; i_test++) {
+    size_t n = 5 + rng() % 4;
+    Tgr G = random_graph(n, 0.4 + (rng() % 50) / 100.0, rng);
+    Tedges l_edge_H{{0, 1}, {0, 2}, {0, 3}, {0, 4}};
+    for (size_t i = 1; i < 5; i++)
+      for (size_t j = i + 1; j < 5; j++)
+        if (rng() % 2 == 0)
+          l_edge_H.push_back({i, j});
+    Tgr H = from_edges(5, l_edge_H);
+    std::string what = "random degree 4 test " + std::to_string(i_test);
+    bool expected = brute_force_topo(G, H);
+    tester.check_topo(G, H, expected, what);
+    tester.check_topo(relabel(G, rng), relabel(H, rng), expected,
+                      what + " (relabeled)");
   }
   // Larger graphs: only the invariance under relabeling, and the fact that
   // for complete graphs H the two notions coincide.
@@ -314,6 +432,21 @@ void test_random(Tester &tester, size_t seed, size_t n_test) {
     Tgr Kk = complete_graph(k);
     bool res = tester.check(G, Kk, false, -1, what + " complete");
     tester.check(G, Kk, true, res, what + " complete");
+    // Topological minors: invariance, a topological minor is a minor, and
+    // the two notions coincide if the maximum degree of H is at most 3.
+    bool res_minor = tester.check(G, H, false, -1, what);
+    bool res_topo = tester.check_topo(G, H, -1, what);
+    tester.check_topo(relabel(G, rng), relabel(H, rng), res_topo,
+                      what + " (relabeled)");
+    if (res_topo && !res_minor) {
+      std::cerr << "FAIL: topological minor but not minor in " << what << "\n";
+      tester.n_fail++;
+    }
+    if (max_degree(H) <= 3 && res_topo != res_minor) {
+      std::cerr << "FAIL: max degree 3 but topological != minor in " << what
+                << "\n";
+      tester.n_fail++;
+    }
   }
 }
 
@@ -328,6 +461,10 @@ void test_families(Tester &tester, std::vector<Tgr> const &l_graph) {
       tester.check(subdivide_all(l_graph[i]), l_graph[i], induced, 1,
                    "X" + si + " in subdivided X" + si);
     }
+    tester.check_topo(relabel(l_graph[i], rng), l_graph[i], 1,
+                      "X" + si + " in relabeled X" + si);
+    tester.check_topo(subdivide_all(l_graph[i]), l_graph[i], 1,
+                      "X" + si + " in subdivided X" + si);
   }
   for (size_t i = 0; i < n_graph; i++)
     for (size_t j = 0; j < n_graph; j++)
