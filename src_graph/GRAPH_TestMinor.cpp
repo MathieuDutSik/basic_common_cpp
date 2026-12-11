@@ -6,30 +6,46 @@
 
 int main(int argc, char *argv[]) {
   try {
-    if (argc != 3) {
+    if (argc != 3 && argc != 4) {
       std::cerr << "Number of argument is = " << argc << "\n";
       std::cerr << "This program is used as\n";
       std::cerr << "GRAPH_TestMinor [FileG] [FileH]\n";
+      std::cerr << "or\n";
+      std::cerr << "GRAPH_TestMinor [FileG] [FileH] induced\n";
       std::cerr << "\n";
-      std::cerr << "It tests whether the graph H is a minor of the graph G.\n";
+      std::cerr << "It tests whether the graph H is a minor (or an induced "
+                   "minor) of the graph G.\n";
       std::cerr << "If yes, the branch sets of H in G are printed.\n";
       return -1;
     }
     std::string FileG = argv[1];
     std::string FileH = argv[2];
+    bool induced = false;
+    if (argc == 4) {
+      std::string opt = argv[3];
+      if (opt != "induced") {
+        std::cerr << "The third argument should be \"induced\"\n";
+        throw TerminalException{1};
+      }
+      induced = true;
+    }
+    std::string name = induced ? "an induced minor" : "a minor";
     GraphListAdj G = GRAPH_ReadFile<GraphListAdj>(FileG);
     GraphListAdj H = GRAPH_ReadFile<GraphListAdj>(FileH);
     std::cerr << "|V(G)|=" << G.GetNbVert() << " |V(H)|=" << H.GetNbVert()
               << "\n";
     std::optional<std::vector<size_t>> opt =
-        GRAPH_FindMinorModel(G, H, std::cerr);
+        induced ? GRAPH_FindInducedMinorModel(G, H, std::cerr)
+                : GRAPH_FindMinorModel(G, H, std::cerr);
     if (opt) {
       std::vector<size_t> const &model = *opt;
-      if (!GRAPH_IsMinorModel(G, H, model)) {
+      bool is_correct = induced ? GRAPH_IsInducedMinorModel(G, H, model)
+                                : GRAPH_IsMinorModel(G, H, model);
+      if (!is_correct) {
         std::cerr << "The model is incorrect, that is a bug\n";
         throw TerminalException{1};
       }
-      std::cout << "H is a minor of G\n";
+      std::cout << "H is " << name << " of G\n";
       for (size_t h = 0; h < H.GetNbVert(); h++) {
         std::cout << "B_" << h << " =";
         for (size_t v = 0; v < G.GetNbVert(); v++)
@@ -38,7 +54,7 @@ int main(int argc, char *argv[]) {
         std::cout << "\n";
       }
     } else {
-      std::cout << "H is not a minor of G\n";
+      std::cout << "H is not " << name << " of G\n";
     }
     std::cerr << "Normal termination of the program\n";
   } catch (TerminalException const &e) {

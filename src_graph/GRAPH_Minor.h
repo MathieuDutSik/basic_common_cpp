@@ -45,6 +45,9 @@
 //     H that is not yet realized has to be in B_h or B_h';
 //   * for every edge {h, h'} of H there must be an edge {x, y} of G with h in
 //     D(x) and h' in D(y);
+//   * growth by degree: B_h needs deg_H(h) distinct neighbors. If the fixed
+//     part of B_h has fewer possible neighbors, B_h has to grow, and if only
+//     one neighbor can be in B_h, it is in B_h;
 //   * if all vertices are used, an edge budget: the edges inside the branch
 //     sets (at least |B_h| - 1 plus the cycle rank of the fixed part) and
 //     the edges between fixed branch sets that do not realize a new edge of
@@ -54,14 +57,83 @@
 //   The values are tried by first starting new branch sets, then growing the
 //   smallest adjacent ones, which finds models quickly when they exist.
 //
+// Induced minors.
+// H is an induced minor of G if H is obtained from an induced subgraph of G
+// by contracting edges. Equivalently, there is a minor model such that there
+// is no edge of G between B_h and B_h' when h and h' are not adjacent in H.
+// First the search for a (non-induced) minor is done, since it is much
+// stronger: if there is no minor, there is no induced minor, and if the model
+// found happens to be induced, we are done. Otherwise, the same algorithm is
+// used with the following changes:
+//   * the propagation removes from the neighbors of a fixed vertex of B_h the
+//     labels h' not adjacent to h;
+//   * the unused vertices are always allowed (adding a vertex to a branch set
+//     can create a forbidden adjacency), so the edge count bound and the edge
+//     budget, which rely on all vertices being used, are not applied;
+//   * the contraction of the vertices of degree 2 is not done. The deletion
+//     of vertices of degree 0 and 1, the split into connected components and
+//     blocks and the rejection by treewidth and planarity remain valid (an
+//     induced minor is a minor);
+//   * maximal models: an unused vertex adjacent to B_h could be added to B_h
+//     unless it is adjacent to a branch set B_h' with h' not adjacent to h.
+//     So unused vertices without such a neighbor are excluded. (For minors
+//     with unused vertices, i.e. for H disconnected, this means that an
+//     unused vertex is not adjacent to any branch set.)
+// Note that testing induced minors is NP-complete even for some fixed H,
+// while it is polynomial for minors. The search can be slow when the answer
+// is negative while H is a minor of G.
+//
 // The main functions are:
-//   GRAPH_FindMinorModel(G, H, os) : returns the model if it exists.
-//   GRAPH_IsMinor(G, H, os)        : returns true if H is a minor of G.
-//   GRAPH_IsMinorModel(G, H, model): checks that a model is correct.
+//   GRAPH_FindMinorModel(G, H, os)        : the model if it exists.
+//   GRAPH_IsMinor(G, H, os)               : true if H is a minor of G.
+//   GRAPH_IsMinorModel(G, H, model)       : checks a model.
+//   GRAPH_FindInducedMinorModel(G, H, os) : the induced model if it exists.
+//   GRAPH_IsInducedMinor(G, H, os)        : true if H is an induced minor.
+//   GRAPH_IsInducedMinorModel(G, H, model): checks an induced model.
 // A model is a std::vector<size_t> of length |V(G)| giving for each vertex of
 // G its vertex of H, or std::numeric_limits<size_t>::max() if unused.
 // The graph types are the ones of src_graph (GetNbVert / Adjacency).
 // The number of vertices of H is limited to 63.
+//
+// Alternative approach, not implemented: Mixed Integer Linear Programming.
+// This is what SageMath does in Graph.minor (src/sage/graphs/graph.py). It is
+// much slower than the search above (with the default solver of SageMath,
+// K_6 in the Petersen graph takes 74s and K_7 in the 5-cube takes 187s,
+// against less than 10ms here), but it could be useful with a strong MILP
+// solver. The formulation is a feasibility
+// problem (no objective) with the variables:
+//   * rs[h, v] in {0, 1} for h in V(H), v in V(G): v is in B_h;
+//   * t[h, e] in {0, 1} for h in V(H), e in E(G): e is an edge of a spanning
+//     tree of B_h;
+//   * r[h, (u, v)] >= 0, real, for h in V(H) and each orientation (u, v) of
+//     an edge of G: an orientation of the tree edges;
+//   * w[(h1, h2), (v1, v2)] >= 0, real, for each orientation (h1, h2) of an
+//     edge of H and each edge {v1, v2} of G: the edge {v1, v2} realizes
+//     {h1, h2} with v1 in B_h1 and v2 in B_h2.
+// The constraints are:
+//   (a) disjointness: sum_h rs[h, v] <= 1 for every v;
+//   (b) tree edges inside the branch sets: t[h, uv] <= rs[h, u] and
+//       t[h, uv] <= rs[h, v];
+//   (c) sum_e t[h, e] = sum_v rs[h, v] - 1 for every h. In particular B_h is
+//       non-empty;
+//   (d) no cycle: r[h, (u, v)] + r[h, (v, u)] >= t[h, uv] and, for every
+//       vertex v, sum_u r[h, (u, v)] <= 1 - epsilon with epsilon = 1/(5 n).
+//       A cycle of tree edges on s vertices would need an orientation with a
+//       total weight >= s on its edges, but the total incoming weight of its
+//       vertices is <= s (1 - epsilon) < s. So the tree edges form a forest
+//       and with |B_h| - 1 edges inside B_h, they form a spanning tree of
+//       B_h, which is therefore connected;
+//   (e) realization of the edges of H: w[(h1, h2), (v1, v2)] <= rs[h1, v1],
+//       w[(h1, h2), (v1, v2)] <= rs[h2, v2], and for every edge {h1, h2} of
+//       H the sum of w over both orientations of {h1, h2} and all the edges
+//       of G is >= 1;
+//   (f) for induced minors only: rs[h1, v1] + rs[h2, v2] <= 1 for every
+//       non-edge {h1, h2} of H, every edge {v1, v2} of G and both
+//       orientations.
+// The size is O(|V(H)| |E(G)| + |E(H)| |E(G)|) variables and constraints.
+// The linear relaxation is weak (fractional rs spread over all of G satisfy
+// it easily), which is why the solver needs a lot of branching, in
+// particular when no model exists.
 
 // clang-format off
 #include "Temp_common.h"
@@ -346,12 +418,16 @@ struct MinorTarget {
   bool planar;
   size_t tw_lower;
   std::vector<Tmask> adj_mask;
+  // For induced minors: there must be no edge of G between B_h and B_h' if
+  // h' is in non_adj_mask[h].
+  bool induced;
+  std::vector<Tmask> non_adj_mask;
   std::vector<std::pair<size_t, size_t>> l_edge;
   // pairs (a, b) such that min(B_a) < min(B_b) can be imposed.
   std::vector<std::pair<size_t, size_t>> twin_order;
 };
 
-inline MinorTarget build_target(SimpleGraph const &H) {
+inline MinorTarget build_target(SimpleGraph const &H, bool induced) {
   size_t k = H.n;
   if (k > MAX_MINOR_VERT) {
     std::cerr << "MINOR: The graph H has " << k << " vertices\n";
@@ -378,6 +454,11 @@ inline MinorTarget build_target(SimpleGraph const &H) {
       if (h < u)
         T.l_edge.push_back({h, u});
     }
+  T.induced = induced;
+  Tmask all_cls = (Tmask(1) << k) - 1;
+  T.non_adj_mask = std::vector<Tmask>(k, 0);
+  for (size_t h = 0; h < k; h++)
+    T.non_adj_mask[h] = all_cls & ~T.adj_mask[h] & ~(Tmask(1) << h);
   // a and b are twins if N(a) \ {b} = N(b) \ {a}. The transposition (a, b)
   // is then an automorphism of H. In a class of pairwise twins any
   // permutation is an automorphism, so we can sort the minima of the branch
@@ -601,6 +682,49 @@ struct MinorCSP {
   bool propagate(std::vector<Tmask> &D) {
     while (true) {
       bool changed = false;
+      // Induced minors: the neighbors of B_h cannot be in a branch set B_h'
+      // with h' not adjacent to h.
+      if (T.induced) {
+        for (size_t v = 0; v < n; v++) {
+          Tmask dv = D[v];
+          if ((dv & MASK_UNUSED) != 0 || !is_single(dv))
+            continue;
+          Tmask forbid = T.non_adj_mask[std::countr_zero(dv)];
+          for (auto &u : G.adj[v])
+            if (!remove_label(D, u, forbid, changed))
+              return false;
+        }
+      }
+      // Maximal models. If an unused vertex v is adjacent to B_h, and adding
+      // v to B_h creates no forbidden adjacency, then v can be added to B_h.
+      // So we can assume that this does not happen: for a minor, an unused
+      // vertex is not adjacent to any branch set. For an induced minor, an
+      // unused vertex adjacent to B_h is adjacent to some B_h' with h' not
+      // adjacent to h.
+      if (allow_unused) {
+        for (size_t v = 0; v < n; v++) {
+          if ((D[v] & MASK_UNUSED) == 0)
+            continue;
+          Tmask adj_fixed = 0, adj_poss = 0;
+          for (auto &u : G.adj[v]) {
+            Tmask du = D[u] & ~MASK_UNUSED;
+            adj_poss |= du;
+            if (D[u] == du && is_single(du))
+              adj_fixed |= du;
+          }
+          bool can_be_unused = true;
+          Tmask w = adj_fixed;
+          while (w) {
+            size_t h = static_cast<size_t>(std::countr_zero(w));
+            w &= w - 1;
+            if (!T.induced || (T.non_adj_mask[h] & adj_poss) == 0)
+              can_be_unused = false;
+          }
+          if (!can_be_unused)
+            if (!remove_label(D, v, MASK_UNUSED, changed))
+              return false;
+        }
+      }
       // Connectivity of the branch sets.
       for (size_t h = 0; h < k; h++) {
         Tmask b = bit(h);
@@ -642,6 +766,44 @@ struct MinorCSP {
           if ((D[v] & b) && mark[v] != mv)
             if (!remove_label(D, v, b, changed))
               return false;
+      }
+      // Growth by degree: the vertices of H adjacent to h need distinct
+      // vertices of G adjacent to B_h. If the fixed part S_h does not have
+      // enough possible such neighbors, then B_h is larger than S_h and
+      // contains a neighbor of S_h whose domain contains h. If there is
+      // only one such vertex, it is in B_h.
+      for (size_t h = 0; h < k; h++) {
+        Tmask b = bit(h);
+        size_t deg_h = T.H.adj[h].size();
+        uint32_t mv = new_mark();
+        bool has_fixed = false;
+        size_t n_witness = 0;
+        size_t n_front = 0;
+        size_t front = MINOR_UNUSED;
+        for (size_t v = 0; v < n; v++) {
+          if (D[v] != b)
+            continue;
+          has_fixed = true;
+          for (auto &u : G.adj[v]) {
+            if (D[u] == b || mark[u] == mv)
+              continue;
+            mark[u] = mv;
+            if (D[u] & T.adj_mask[h])
+              n_witness++;
+            if (D[u] & b) {
+              n_front++;
+              front = u;
+            }
+          }
+        }
+        if (!has_fixed || n_witness >= deg_h)
+          continue;
+        if (n_front == 0)
+          return false;
+        if (n_front == 1) {
+          D[front] = b;
+          changed = true;
+        }
       }
       // Symmetry breaking for twins: min(B_a) < min(B_b)
       for (auto &pair : T.twin_order) {
@@ -927,7 +1089,10 @@ struct MinorCSP {
         for (size_t v = 0; v < n; v++)
           if (D[v] & bit(h))
             cnt++;
-        if (best_h == MINOR_UNUSED || cnt < best_cnt) {
+        // Smallest region first, then largest degree in H.
+        size_t deg = T.H.adj[h].size();
+        if (best_h == MINOR_UNUSED || cnt < best_cnt ||
+            (cnt == best_cnt && deg > T.H.adj[best_h].size())) {
           best_h = h;
           best_cnt = cnt;
         }
@@ -990,7 +1155,8 @@ struct ReductionResult {
   std::vector<std::array<size_t, 3>> l_contr;
 };
 
-inline ReductionResult reduce_graph(SimpleGraph const &G, size_t min_deg_H) {
+inline ReductionResult reduce_graph(SimpleGraph const &G, size_t min_deg_H,
+                                    bool allow_contraction) {
   size_t n = G.n;
   std::vector<std::set<size_t>> adj(n);
   for (size_t v = 0; v < n; v++)
@@ -1007,7 +1173,7 @@ inline ReductionResult reduce_graph(SimpleGraph const &G, size_t min_deg_H) {
       return true;
     if (d == 1 && min_deg_H >= 2)
       return true;
-    if (d == 2 && min_deg_H >= 3)
+    if (d == 2 && min_deg_H >= 3 && allow_contraction)
       return true;
     return false;
   };
@@ -1057,7 +1223,9 @@ find_model_rec(SimpleGraph const &G, MinorTarget const &T, MinorStats &stats,
   if (G.n < k || G.nb_edge() < T.nb_edge)
     return {};
   // Reductions
-  ReductionResult red = reduce_graph(G, T.min_deg);
+  // For induced minors, the contraction of a vertex of degree 2 can create
+  // a forbidden adjacency, so only the deletions are done.
+  ReductionResult red = reduce_graph(G, T.min_deg, !T.induced);
   if (red.changed) {
 #ifdef DEBUG_GRAPH_MINOR
     os << "MINOR: reduction n=" << G.n << " -> " << red.G_red.n << "\n";
@@ -1115,7 +1283,9 @@ find_model_rec(SimpleGraph const &G, MinorTarget const &T, MinorStats &stats,
   os << "MINOR: constraint search on n=" << G.n << " m=" << G.nb_edge()
      << "\n";
 #endif
-  bool allow_unused = !T.connected || !is_connected(G);
+  // For induced minors, the unused vertices are needed: adding them to a
+  // branch set can create forbidden adjacencies.
+  bool allow_unused = T.induced || !T.connected || !is_connected(G);
   // If G and H are connected, then G can be contracted to a graph with k
   // vertices containing H. This removes at least n - k edges.
   if (!allow_unused && G.nb_edge() + k < T.nb_edge + G.n)
@@ -1167,11 +1337,11 @@ find_model_rec(SimpleGraph const &G, MinorTarget const &T, MinorStats &stats,
 
 } // namespace graph_minor
 
-// Checks that model is a minor model of H in G.
+namespace graph_minor {
+
 template <typename Tgr>
-bool GRAPH_IsMinorModel(Tgr const &G, Tgr const &H,
-                        std::vector<size_t> const &model) {
-  using namespace graph_minor;
+bool is_model(Tgr const &G, Tgr const &H, std::vector<size_t> const &model,
+              bool induced) {
   SimpleGraph sG = to_simple_graph(G);
   SimpleGraph sH = to_simple_graph(H);
   size_t k = sH.n;
@@ -1198,33 +1368,51 @@ bool GRAPH_IsMinorModel(Tgr const &G, Tgr const &H,
       if (model[v] != MINOR_UNUSED && model[u] != MINOR_UNUSED &&
           model[v] != model[u])
         realized.insert({model[v], model[u]});
+  std::set<std::pair<size_t, size_t>> edges_H;
   for (size_t h = 0; h < k; h++)
     for (auto &u : sH.adj[h])
-      if (realized.count({h, u}) == 0)
+      edges_H.insert({h, u});
+  for (auto &e : edges_H)
+    if (realized.count(e) == 0)
+      return false;
+  if (induced)
+    for (auto &e : realized)
+      if (edges_H.count(e) == 0)
         return false;
   return true;
 }
 
-// Returns a minor model of H in G if one exists.
 template <typename Tgr>
 std::optional<std::vector<size_t>>
-GRAPH_FindMinorModel(Tgr const &G, Tgr const &H, std::ostream &os) {
-  using namespace graph_minor;
+find_model(Tgr const &G, Tgr const &H, bool induced, std::ostream &os) {
 #ifdef TIMINGS_GRAPH_MINOR
   MicrosecondTime time;
 #endif
   SimpleGraph sG = to_simple_graph(G);
   SimpleGraph sH = to_simple_graph(H);
-  MinorTarget T = build_target(sH);
   MinorStats stats;
-  std::optional<std::vector<size_t>> opt = find_model_rec(sG, T, stats, os);
+  std::optional<std::vector<size_t>> opt;
+  if (induced) {
+    // An induced minor is a minor, and the search for minors is much
+    // stronger. So we first search for a minor: if there is none, there is
+    // no induced minor, and if the model found is induced, we are done.
+    MinorTarget T_plain = build_target(sH, false);
+    opt = find_model_rec(sG, T_plain, stats, os);
+    if (opt && !is_model(G, H, *opt, true)) {
+      MinorTarget T = build_target(sH, true);
+      opt = find_model_rec(sG, T, stats, os);
+    }
+  } else {
+    MinorTarget T = build_target(sH, false);
+    opt = find_model_rec(sG, T, stats, os);
+  }
 #ifdef TIMINGS_GRAPH_MINOR
-  os << "|MINOR: GRAPH_FindMinorModel|=" << time << " n_node=" << stats.n_node
-     << " n_csp=" << stats.n_csp << "\n";
+  os << "|MINOR: find_model|=" << time << " induced=" << induced
+     << " n_node=" << stats.n_node << " n_csp=" << stats.n_csp << "\n";
 #endif
 #ifdef DEBUG_GRAPH_MINOR
   if (opt) {
-    if (!GRAPH_IsMinorModel(G, H, *opt)) {
+    if (!is_model(G, H, *opt, induced)) {
       std::cerr << "MINOR: The model found is incorrect\n";
       throw TerminalException{1};
     }
@@ -1233,9 +1421,47 @@ GRAPH_FindMinorModel(Tgr const &G, Tgr const &H, std::ostream &os) {
   return opt;
 }
 
+} // namespace graph_minor
+
+// Checks that model is a minor model of H in G.
+template <typename Tgr>
+bool GRAPH_IsMinorModel(Tgr const &G, Tgr const &H,
+                        std::vector<size_t> const &model) {
+  return graph_minor::is_model(G, H, model, false);
+}
+
+// Checks that model is an induced minor model of H in G: a minor model with
+// no edge of G between B_h and B_h' when h and h' are not adjacent in H.
+template <typename Tgr>
+bool GRAPH_IsInducedMinorModel(Tgr const &G, Tgr const &H,
+                               std::vector<size_t> const &model) {
+  return graph_minor::is_model(G, H, model, true);
+}
+
+// Returns a minor model of H in G if one exists.
+template <typename Tgr>
+std::optional<std::vector<size_t>>
+GRAPH_FindMinorModel(Tgr const &G, Tgr const &H, std::ostream &os) {
+  return graph_minor::find_model(G, H, false, os);
+}
+
+// Returns an induced minor model of H in G if one exists. H is an induced
+// minor of G if H is obtained from an induced subgraph of G by contracting
+// edges.
+template <typename Tgr>
+std::optional<std::vector<size_t>>
+GRAPH_FindInducedMinorModel(Tgr const &G, Tgr const &H, std::ostream &os) {
+  return graph_minor::find_model(G, H, true, os);
+}
+
 template <typename Tgr>
 bool GRAPH_IsMinor(Tgr const &G, Tgr const &H, std::ostream &os) {
   return GRAPH_FindMinorModel(G, H, os).has_value();
+}
+
+template <typename Tgr>
+bool GRAPH_IsInducedMinor(Tgr const &G, Tgr const &H, std::ostream &os) {
+  return GRAPH_FindInducedMinorModel(G, H, os).has_value();
 }
 
 // clang-format off
