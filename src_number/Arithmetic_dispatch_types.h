@@ -131,6 +131,22 @@ std::string doc_rational_integer_arithmetics_by_library() {
   return dispatch.doc({"flint", "gmp"});
 }
 
+// The usage text of the programs that build their dispatch only after
+// reading the arguments: the arithmetics compiled in, one per line.
+template <bool with_boost = true>
+void print_rational_integer_arithmetics_by_library(std::ostream &os) {
+  ArithmeticDispatch dispatch;
+  add_rational_integer_arithmetics_by_library<with_boost>(
+      dispatch, []<typename T, typename Tint>() -> void {});
+  dispatch.print_descriptions(os);
+}
+
+inline void print_rational_arithmetics_by_library(std::ostream &os) {
+  ArithmeticDispatch dispatch;
+  add_rational_arithmetics_by_library(dispatch, []<typename T>() -> void {});
+  dispatch.print_descriptions(os);
+}
+
 // The default of the programs whose arithmetic was gmp before
 // DISABLE_GMP_ARITHMETIC existed: gmp, or flint in a build without gmp.
 inline std::string default_rational_integer_arithmetic_by_library() {
