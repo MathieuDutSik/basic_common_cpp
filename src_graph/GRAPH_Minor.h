@@ -54,8 +54,11 @@
 //     H must leave at least |E(H)| edges;
 //   * the symmetries of H coming from twins (vertices with the same
 //     neighborhood) are broken by requiring min(B_a) < min(B_b).
-//   The values are tried by first starting new branch sets, then growing the
-//   smallest adjacent ones, which finds models quickly when they exist.
+//   Two value orderings are used, with restarts: starting new branch sets
+//   first (good for complete graphs H), or growing the smallest adjacent
+//   unsatisfied branch sets first (good e.g. for K_5 - e in grids). They are
+//   run alternately with node budgets B and B/4, B multiplied by 4 at each
+//   round, until one run is complete.
 //
 // Induced minors.
 // H is an induced minor of G if H is obtained from an induced subgraph of G
@@ -83,6 +86,27 @@
 // while it is polynomial for minors. The search can be slow when the answer
 // is negative while H is a minor of G.
 //
+// Topological minors.
+// H is a topological minor of G if G contains a subdivision of H as a
+// subgraph: distinct branch vertices b(h) in G for the vertices h of H, and
+// for each edge {h, h'} of H a path from b(h) to b(h') in G, the interiors
+// of the paths being pairwise disjoint and without branch vertices. A
+// topological minor is a minor, and the converse holds if the maximum degree
+// of H is at most 3 (the Petersen graph has a minor K_5 but no topological
+// minor K_5). The algorithm:
+//   * the degree sequence of H has to be dominated by the one of G;
+//   * reductions of G: deletion of the vertices of degree 0 and 1 and
+//     suppression of the vertices of degree 2 (if min deg(H) >= 3, they can
+//     only be inside paths), split into connected components or blocks;
+//   * a minor model is searched: if there is none, there is no topological
+//     minor. Otherwise it is converted into a topological model, which
+//     always succeeds if the maximum degree of H is at most 3 (median of the
+//     ports in a spanning tree of the branch sets), and is tried with a max
+//     flow in each branch set otherwise;
+//   * if the conversion fails, a dedicated search: choice of the branch
+//     vertices, then routing of chordless disjoint paths, with pruning by
+//     reachability, neighbor counts and Menger (max flow) conditions.
+//
 // The main functions are:
 //   GRAPH_FindMinorModel(G, H, os)        : the model if it exists.
 //   GRAPH_IsMinor(G, H, os)               : true if H is a minor of G.
@@ -90,8 +114,12 @@
 //   GRAPH_FindInducedMinorModel(G, H, os) : the induced model if it exists.
 //   GRAPH_IsInducedMinor(G, H, os)        : true if H is an induced minor.
 //   GRAPH_IsInducedMinorModel(G, H, model): checks an induced model.
+//   GRAPH_FindTopologicalMinorModel(G, H, os) : the topological model.
+//   GRAPH_IsTopologicalMinor(G, H, os)    : true if H is a topological minor.
+//   GRAPH_IsTopologicalMinorModel(G, H, model): checks a topological model.
 // A model is a std::vector<size_t> of length |V(G)| giving for each vertex of
-// G its vertex of H, or std::numeric_limits<size_t>::max() if unused.
+// G its vertex of H, or std::numeric_limits<size_t>::max() if unused. A
+// topological model is a TopologicalMinorModel (branch vertices and paths).
 // The graph types are the ones of src_graph (GetNbVert / Adjacency).
 // The number of vertices of H is limited to 63.
 //
@@ -134,6 +162,26 @@
 // The linear relaxation is weak (fractional rs spread over all of G satisfy
 // it easily), which is why the solver needs a lot of branching, in
 // particular when no model exists.
+//
+// For topological minors, SageMath (Graph.topological_minor) uses a MILP
+// with multicommodity flows, one commodity per edge of H:
+//   * v_repr[h, g] in {0, 1}: g is the branch vertex of h. Exactly one per
+//     h, at most one per g; is_repr[g] in {0, 1} with v_repr[h, g] <=
+//     is_repr[g];
+//   * flow[(h1, h2), (g1, g2)] in {0, 1} for each edge {h1, h2} of H and each
+//     orientation (g1, g2) of an edge of G. Conservation: at every vertex g,
+//     the incoming minus outgoing flow of the commodity {h1, h2} is
+//     v_repr[h1, g] - v_repr[h2, g], so there is a path (plus possibly some
+//     cycles) from the branch vertex of h1 to the one of h2;
+//   * is_internal[C, g] in {0, 1}: incoming plus outgoing flow of the
+//     commodity C at g is at most 1 + is_internal[C, g];
+//   * disjointness: sum_C is_internal[C, g] + is_repr[g] <= 1;
+//   * (not needed, but it helps the solvers) each edge of G carries at most
+//     one unit of flow, all commodities and orientations together.
+// Note: in the SageMath code (version of 2026-12), the labels of the branch
+// vertices in the returned subgraph use v_repr[h, v] with a stale variable
+// v instead of v_repr[h, g], so these labels are wrong; the subgraph itself
+// is correct.
 
 // clang-format off
 #include "Temp_common.h"
@@ -145,6 +193,7 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <utility>
@@ -509,6 +558,13 @@ struct MinorCSP {
   size_t n;
   size_t k;
   size_t n_edge;
+  // Value ordering: 0 starts new branch sets first, 1 grows the adjacent
+  // unsatisfied branch sets first. The search stops (aborted = true) after
+  // node_budget nodes.
+  int value_order = 0;
+  size_t node_budget = std::numeric_limits<size_t>::max();
+  size_t n_local = 0;
+  bool aborted = false;
   // work arrays
   std::vector<size_t> bfs;
   std::vector<uint32_t> mark;
@@ -981,6 +1037,11 @@ struct MinorCSP {
 
   std::optional<std::vector<size_t>> search(std::vector<Tmask> &D) {
     stats.n_node++;
+    n_local++;
+    if (n_local > node_budget) {
+      aborted = true;
+      return {};
+    }
     if (!propagate(D))
       return {};
     std::vector<size_t> lab(n);
@@ -1040,7 +1101,8 @@ struct MinorCSP {
           csize[lab[w]]++;
         }
       Tmask unrooted_v = dv & ~fixed_any & ~MASK_UNUSED;
-      push_bits(unrooted_v);
+      if (value_order == 0)
+        push_bits(unrooted_v);
       std::vector<Tmask> l_rest;
       Tmask m_rest = dv & ~unrooted_v & ~MASK_UNUSED;
       while (m_rest) {
@@ -1057,15 +1119,25 @@ struct MinorCSP {
                          return csize[std::countr_zero(x)] <
                                 csize[std::countr_zero(y)];
                        });
-      for (auto &b : l_rest)
-        l_val.push_back(b);
+      if (value_order == 0) {
+        for (auto &b : l_rest)
+          l_val.push_back(b);
+      } else {
+        for (auto &b : l_rest)
+          if (adj_unsat & b)
+            l_val.push_back(b);
+        push_bits(unrooted_v);
+        for (auto &b : l_rest)
+          if ((adj_unsat & b) == 0)
+            l_val.push_back(b);
+      }
       if (dv & MASK_UNUSED)
         l_val.push_back(MASK_UNUSED);
       for (auto &b : l_val) {
         std::vector<Tmask> D2 = D;
         D2[v] = b;
         std::optional<std::vector<size_t>> opt = search(D2);
-        if (opt)
+        if (opt || aborted)
           return opt;
       }
       return {};
@@ -1112,7 +1184,7 @@ struct MinorCSP {
         if (!ok)
           break; // a vertex before r has to be in B_h, so larger r fail too.
         std::optional<std::vector<size_t>> opt = search(D2);
-        if (opt)
+        if (opt || aborted)
           return opt;
       }
       return {};
@@ -1128,7 +1200,7 @@ struct MinorCSP {
         std::vector<Tmask> D2 = D;
         D2[v] = b;
         std::optional<std::vector<size_t>> opt = search(D2);
-        if (opt)
+        if (opt || aborted)
           return opt;
       }
       return {};
@@ -1325,8 +1397,33 @@ find_model_rec(SimpleGraph const &G, MinorTarget const &T, MinorStats &stats,
         }
   }
   SimpleGraph G_ord = induced_subgraph(G, order);
-  MinorCSP csp(G_ord, T, stats, allow_unused);
-  std::optional<std::vector<size_t>> opt = csp.solve();
+  // Restarts: no value ordering is good for all the cases (starting new
+  // branch sets first is good for complete graphs H, growing the existing
+  // ones first is good for K_5 - e in grids). So both orderings are run
+  // alternately, with node budgets B and B/4, B being multiplied by 4 at
+  // each round. Each run is complete, so the first one that is not aborted
+  // gives the answer.
+  std::optional<std::vector<size_t>> opt;
+  size_t budget = 10000;
+  while (true) {
+    bool finished = false;
+    for (int value_order : {0, 1}) {
+      MinorCSP csp(G_ord, T, stats, allow_unused);
+      csp.value_order = value_order;
+      // The second ordering gets a smaller budget, so that the overhead on
+      // the cases without minor (where both runs are useless until the last
+      // one) is limited.
+      csp.node_budget = (value_order == 0) ? budget : budget / 4;
+      opt = csp.solve();
+      if (!csp.aborted) {
+        finished = true;
+        break;
+      }
+    }
+    if (finished)
+      break;
+    budget *= 4;
+  }
   if (!opt)
     return {};
   std::vector<size_t> lab(n, MINOR_UNUSED);
@@ -1423,6 +1520,1060 @@ find_model(Tgr const &G, Tgr const &H, bool induced, std::ostream &os) {
 
 } // namespace graph_minor
 
+// Topological minors.
+namespace graph_minor {
+
+// A topological model: branch[h] is the vertex of G representing h, and
+// paths[i] is the path of G from branch[h1] to branch[h2] (both included)
+// for the edge T.l_edge[i] = {h1, h2} of H.
+struct TopoModel {
+  std::vector<size_t> branch;
+  std::vector<std::vector<size_t>> paths;
+};
+
+inline bool is_topo_model(SimpleGraph const &G, MinorTarget const &T,
+                          TopoModel const &M) {
+  size_t n = G.n, k = T.k;
+  if (M.branch.size() != k || M.paths.size() != T.l_edge.size())
+    return false;
+  std::vector<size_t> owner(n, MINOR_UNUSED);
+  for (size_t h = 0; h < k; h++) {
+    size_t v = M.branch[h];
+    if (v >= n || owner[v] != MINOR_UNUSED)
+      return false;
+    owner[v] = h;
+  }
+  auto is_adj = [&](size_t x, size_t y) -> bool {
+    return std::binary_search(G.adj[x].begin(), G.adj[x].end(), y);
+  };
+  for (size_t ie = 0; ie < T.l_edge.size(); ie++) {
+    std::vector<size_t> const &path = M.paths[ie];
+    if (path.size() < 2)
+      return false;
+    if (path.front() != M.branch[T.l_edge[ie].first] ||
+        path.back() != M.branch[T.l_edge[ie].second])
+      return false;
+    for (size_t i = 0; i + 1 < path.size(); i++)
+      if (path[i + 1] >= n || !is_adj(path[i], path[i + 1]))
+        return false;
+    for (size_t i = 1; i + 1 < path.size(); i++) {
+      size_t v = path[i];
+      if (owner[v] != MINOR_UNUSED)
+        return false;
+      owner[v] = k + ie;
+    }
+  }
+  return true;
+}
+
+// Necessary condition: the i-th largest degree of H is at most the i-th
+// largest degree of G (the branch vertices are distinct and a branch vertex
+// has degree at least the one of its vertex of H).
+inline bool degree_sequence_dominated(SimpleGraph const &G,
+                                      MinorTarget const &T) {
+  if (T.k > G.n)
+    return false;
+  std::vector<size_t> deg_G, deg_H;
+  for (auto &l : G.adj)
+    deg_G.push_back(l.size());
+  for (auto &l : T.H.adj)
+    deg_H.push_back(l.size());
+  std::sort(deg_G.rbegin(), deg_G.rend());
+  std::sort(deg_H.rbegin(), deg_H.rend());
+  for (size_t i = 0; i < deg_H.size(); i++)
+    if (deg_H[i] > deg_G[i])
+      return false;
+  return true;
+}
+
+// Menger fan: paths from src to each of the distinct vertices of l_target,
+// pairwise disjoint except at src, whose interior vertices v satisfy
+// allowed[v]. Unit capacity max flow on the graph with the vertices split in
+// two. Returns the paths (from src to l_target[i]) if want_paths is true, an
+// empty list otherwise, or nothing if the paths do not exist.
+inline std::optional<std::vector<std::vector<size_t>>>
+disjoint_fan(SimpleGraph const &G, size_t src,
+             std::vector<size_t> const &l_target,
+             std::vector<uint8_t> const &allowed, bool want_paths) {
+  size_t n = G.n;
+  size_t need = l_target.size();
+  std::vector<std::vector<size_t>> l_path;
+  if (need == 0)
+    return l_path;
+  size_t n_node = 2 * n + 1;
+  size_t sink = 2 * n;
+  std::vector<size_t> head, next, first(n_node, MINOR_UNUSED);
+  std::vector<uint8_t> cap;
+  auto add_arc = [&](size_t a, size_t b) -> void {
+    head.push_back(b);
+    cap.push_back(1);
+    next.push_back(first[a]);
+    first[a] = head.size() - 1;
+    head.push_back(a);
+    cap.push_back(0);
+    next.push_back(first[b]);
+    first[b] = head.size() - 1;
+  };
+  std::vector<uint8_t> is_target(n, 0);
+  for (auto &t : l_target)
+    is_target[t] = 1;
+  // node 2v: entry of v, node 2v+1: exit of v
+  for (size_t v = 0; v < n; v++) {
+    bool is_inner = allowed[v] && v != src && !is_target[v];
+    if (is_inner)
+      add_arc(2 * v, 2 * v + 1);
+    if (is_target[v] && v != src)
+      add_arc(2 * v, sink);
+    if (!is_inner && v != src)
+      continue;
+    for (auto &u : G.adj[v])
+      if (u != src && ((allowed[u] && !is_target[u]) || is_target[u]))
+        add_arc(2 * v + 1, 2 * u);
+  }
+  size_t s_node = 2 * src + 1;
+  std::vector<size_t> pred(n_node);
+  std::vector<size_t> queue;
+  for (size_t flow = 0; flow < need; flow++) {
+    std::fill(pred.begin(), pred.end(), MINOR_UNUSED);
+    queue.clear();
+    queue.push_back(s_node);
+    pred[s_node] = MINOR_UNUSED - 1;
+    bool found = false;
+    for (size_t pos = 0; pos < queue.size() && !found; pos++) {
+      size_t a = queue[pos];
+      for (size_t e = first[a]; e != MINOR_UNUSED; e = next[e]) {
+        size_t b = head[e];
+        if (cap[e] == 0 || pred[b] != MINOR_UNUSED)
+          continue;
+        pred[b] = e;
+        if (b == sink) {
+          found = true;
+          break;
+        }
+        queue.push_back(b);
+      }
+    }
+    if (!found)
+      return {};
+    size_t b = sink;
+    while (b != s_node) {
+      size_t e = pred[b];
+      cap[e] = 0;
+      cap[e ^ 1] = 1;
+      b = head[e ^ 1];
+    }
+  }
+  if (!want_paths)
+    return l_path;
+  // Extraction: follow the saturated forward arcs from the source.
+  std::vector<std::vector<size_t>> path_of_target(n);
+  for (size_t i = 0; i < need; i++) {
+    std::vector<size_t> path{src};
+    size_t a = s_node;
+    while (true) {
+      size_t e_next = MINOR_UNUSED;
+      for (size_t e = first[a]; e != MINOR_UNUSED; e = next[e])
+        if ((e % 2) == 0 && cap[e] == 0) {
+          e_next = e;
+          break;
+        }
+      cap[e_next] = 1; // consumed
+      size_t b = head[e_next];
+      if (b == sink)
+        break;
+      if (b % 2 == 0) {
+        path.push_back(b / 2);
+        if (is_target[b / 2]) {
+          // the arc to the sink is the next one
+          a = b;
+          continue;
+        }
+      }
+      a = b;
+    }
+    path_of_target[path.back()] = path;
+  }
+  for (auto &t : l_target)
+    l_path.push_back(path_of_target[t]);
+  return l_path;
+}
+
+// Conversion of a minor model into a topological model. For each edge
+// {h, h'} of H, one edge {x, y} of G with x in B_h and y in B_h' is chosen,
+// x and y are the "ports". Then in each B_h a branch vertex b is chosen with
+// internally disjoint paths in B_h from b to its ports.
+// * If deg_H(h) <= 3, this is always possible: in a spanning tree of B_h,
+//   take for b the median of the (at most 3) ports.
+// * If deg_H(h) >= 4, we try every b in B_h and look for disjoint paths
+//   from b to the ports inside B_h (a max flow). This can fail, since the
+//   ports are fixed and a Menger fan inside B_h need not exist.
+// So the conversion always succeeds if the maximum degree of H is at most
+// 3, which shows that H is then a minor of G if and only if it is a
+// topological minor of G.
+inline std::optional<TopoModel>
+minor_to_topological(SimpleGraph const &G, MinorTarget const &T,
+                     std::vector<size_t> const &lab) {
+  size_t n = G.n, k = T.k;
+  size_t m_H = T.l_edge.size();
+  std::vector<std::vector<size_t>> l_bs(k);
+  for (size_t v = 0; v < n; v++)
+    if (lab[v] != MINOR_UNUSED)
+      l_bs[lab[v]].push_back(v);
+  // ports: we prefer edges whose ends are not yet ports.
+  std::vector<size_t> port1(m_H), port2(m_H);
+  std::vector<size_t> n_port(n, 0);
+  for (size_t ie = 0; ie < m_H; ie++) {
+    size_t h1 = T.l_edge[ie].first, h2 = T.l_edge[ie].second;
+    size_t best_cost = MINOR_UNUSED;
+    for (auto &x : l_bs[h1])
+      for (auto &y : G.adj[x])
+        if (lab[y] == h2) {
+          size_t cost = n_port[x] + n_port[y];
+          if (cost < best_cost) {
+            best_cost = cost;
+            port1[ie] = x;
+            port2[ie] = y;
+          }
+        }
+    if (best_cost == MINOR_UNUSED)
+      return {};
+    n_port[port1[ie]]++;
+    n_port[port2[ie]]++;
+  }
+  // For each h: the list of (edge index, port).
+  std::vector<std::vector<std::pair<size_t, size_t>>> l_port(k);
+  for (size_t ie = 0; ie < m_H; ie++) {
+    l_port[T.l_edge[ie].first].push_back({ie, port1[ie]});
+    l_port[T.l_edge[ie].second].push_back({ie, port2[ie]});
+  }
+  std::vector<size_t> parent(n), depth(n);
+  // BFS tree of G[B_h] rooted at root.
+  auto bfs_tree = [&](size_t h, size_t root) -> void {
+    std::vector<size_t> queue{root};
+    parent[root] = MINOR_UNUSED;
+    depth[root] = 0;
+    std::vector<uint8_t> seen_loc(n, 0);
+    seen_loc[root] = 1;
+    for (size_t pos = 0; pos < queue.size(); pos++) {
+      size_t v = queue[pos];
+      for (auto &u : G.adj[v])
+        if (lab[u] == h && !seen_loc[u]) {
+          seen_loc[u] = 1;
+          parent[u] = v;
+          depth[u] = depth[v] + 1;
+          queue.push_back(u);
+        }
+    }
+  };
+  // Path from x to y in the current tree.
+  auto tree_path = [&](size_t x, size_t y) -> std::vector<size_t> {
+    std::vector<size_t> up_x, up_y;
+    while (depth[x] > depth[y]) {
+      up_x.push_back(x);
+      x = parent[x];
+    }
+    while (depth[y] > depth[x]) {
+      up_y.push_back(y);
+      y = parent[y];
+    }
+    while (x != y) {
+      up_x.push_back(x);
+      up_y.push_back(y);
+      x = parent[x];
+      y = parent[y];
+    }
+    up_x.push_back(x);
+    up_x.insert(up_x.end(), up_y.rbegin(), up_y.rend());
+    return up_x;
+  };
+  TopoModel M;
+  M.branch.resize(k);
+  // half_path[ie][0]: from branch of h1 to port1; [1]: from branch of h2 to
+  // port2.
+  std::vector<std::array<std::vector<size_t>, 2>> half_path(m_H);
+  for (size_t h = 0; h < k; h++) {
+    if (l_bs[h].empty())
+      return {};
+    std::vector<std::pair<size_t, size_t>> const &ports = l_port[h];
+    size_t d = ports.size();
+    size_t b = MINOR_UNUSED;
+    if (d == 0) {
+      b = l_bs[h][0];
+    } else if (d <= 3) {
+      bfs_tree(h, ports[0].second);
+      if (d <= 2) {
+        b = ports[0].second;
+      } else {
+        // median of the three ports
+        std::vector<uint8_t> on_p1(n, 0);
+        for (size_t x = ports[1].second; x != MINOR_UNUSED; x = parent[x])
+          on_p1[x] = 1;
+        size_t x = ports[2].second;
+        while (!on_p1[x])
+          x = parent[x];
+        b = x;
+      }
+    } else {
+      // Exact for the chosen ports: a Menger fan inside B_h.
+      std::vector<uint8_t> allowed(n, 0);
+      for (auto &v : l_bs[h])
+        allowed[v] = 1;
+      for (auto &cand : l_bs[h]) {
+        std::vector<size_t> l_target;
+        bool ok = true;
+        for (auto &pr : ports) {
+          if (pr.second == cand)
+            continue;
+          if (std::find(l_target.begin(), l_target.end(), pr.second) !=
+              l_target.end())
+            ok = false;
+          l_target.push_back(pr.second);
+        }
+        if (!ok)
+          continue;
+        std::optional<std::vector<std::vector<size_t>>> opt =
+            disjoint_fan(G, cand, l_target, allowed, true);
+        if (!opt)
+          continue;
+        M.branch[h] = cand;
+        for (auto &pr : ports) {
+          size_t ie = pr.first;
+          size_t side = (T.l_edge[ie].first == h) ? 0 : 1;
+          if (pr.second == cand) {
+            half_path[ie][side] = {cand};
+          } else {
+            size_t pos = std::find(l_target.begin(), l_target.end(),
+                                   pr.second) -
+                         l_target.begin();
+            half_path[ie][side] = (*opt)[pos];
+          }
+        }
+        b = cand;
+        break;
+      }
+      if (b == MINOR_UNUSED)
+        return {};
+      continue;
+    }
+    M.branch[h] = b;
+    for (auto &pr : ports) {
+      size_t ie = pr.first;
+      size_t side = (T.l_edge[ie].first == h) ? 0 : 1;
+      half_path[ie][side] = tree_path(b, pr.second);
+    }
+  }
+  M.paths.resize(m_H);
+  for (size_t ie = 0; ie < m_H; ie++) {
+    std::vector<size_t> path = half_path[ie][0];
+    path.insert(path.end(), half_path[ie][1].rbegin(),
+                half_path[ie][1].rend());
+    M.paths[ie] = path;
+  }
+  if (!is_topo_model(G, T, M))
+    return {};
+  return M;
+}
+
+// The search for a topological model on a reduced graph.
+// Phase A: the branch vertices are chosen, in a breadth first order of H,
+// among the vertices of large enough degree. The twins of H are ordered.
+// After each choice:
+//   * each branch vertex b(h) needs deg_H(h) neighbors that are free or are
+//     branch vertices of neighbors of h;
+//   * for each edge {h, h'} of H with both branch vertices chosen, there is
+//     a path between them avoiding the other branch vertices;
+//   * Menger: there are disjoint paths (except at b(h)) from b(h) to the
+//     chosen branch vertices of the neighbors of h (a max flow).
+// Phase B: the paths are routed one after the other, the most constrained
+// first (longest shortest path), each one grown from one end. We can assume
+// that the paths are chordless (a chord gives a shortcut), so the next
+// vertex of a path is not adjacent to its previous vertices, and if the
+// current end is adjacent to the target, the path ends there. After each
+// step, all the remaining paths must still be possible in the free
+// vertices, and every branch vertex must have enough free neighbors for its
+// remaining paths. Between two paths, the Menger condition is checked for
+// every branch vertex towards the other ends of its remaining paths.
+// The isolated vertices of H get free vertices at the end.
+struct TopoSearch {
+  SimpleGraph const &G;
+  MinorTarget const &T;
+  MinorStats &stats;
+  size_t n, k, m_H;
+  std::vector<size_t> order_H;
+  size_t n_isolated;
+  std::vector<size_t> branch;
+  // owner[v]: MINOR_UNUSED if free, h < k for a branch vertex, k + ie for
+  // an interior vertex of the path of edge ie.
+  std::vector<size_t> owner;
+  std::vector<std::vector<size_t>> paths;
+  std::vector<uint8_t> done;
+  std::vector<std::vector<size_t>> inc_edges;
+  std::vector<size_t> dist;
+  std::vector<size_t> queue;
+  std::vector<uint32_t> mark;
+  uint32_t mark_val = 0;
+  size_t cur_edge = MINOR_UNUSED;
+  // Candidate order for the branch vertices: if l_pref[h] is not empty, its
+  // vertices are tried first (from a minor model).
+  std::vector<std::vector<size_t>> l_pref;
+  // The routing of one choice of branch vertices is stopped after
+  // route_budget nodes. Then that choice is skipped and incomplete is set:
+  // the search has to be redone with a larger budget.
+  // The whole search is stopped (aborted = true) after node_cap nodes.
+  size_t route_budget = std::numeric_limits<size_t>::max();
+  size_t node_cap = std::numeric_limits<size_t>::max();
+  size_t n_route = 0;
+  size_t n_total = 0;
+  bool in_routing = false;
+  bool route_aborted = false;
+  bool aborted = false;
+  bool incomplete = false;
+  bool count_node() {
+    stats.n_node++;
+    n_total++;
+    if (n_total > node_cap)
+      aborted = true;
+    if (in_routing) {
+      n_route++;
+      if (n_route > route_budget)
+        route_aborted = true;
+    }
+    return !route_aborted && !aborted;
+  }
+
+  TopoSearch(SimpleGraph const &_G, MinorTarget const &_T, MinorStats &_stats)
+      : G(_G), T(_T), stats(_stats), n(_G.n), k(_T.k),
+        m_H(_T.l_edge.size()), branch(_T.k, MINOR_UNUSED),
+        owner(_G.n, MINOR_UNUSED), paths(_T.l_edge.size()),
+        done(_T.l_edge.size(), 0), inc_edges(_T.k), dist(_G.n),
+        queue(_G.n), mark(_G.n, 0) {
+    for (size_t ie = 0; ie < m_H; ie++) {
+      inc_edges[T.l_edge[ie].first].push_back(ie);
+      inc_edges[T.l_edge[ie].second].push_back(ie);
+    }
+    // Breadth first order of the non-isolated vertices of H, starting from
+    // the ones of largest degree.
+    n_isolated = 0;
+    std::vector<uint8_t> seen(k, 0);
+    std::vector<size_t> l_h(k);
+    for (size_t h = 0; h < k; h++)
+      l_h[h] = h;
+    std::stable_sort(l_h.begin(), l_h.end(), [&](size_t a, size_t b) {
+      return T.H.adj[a].size() > T.H.adj[b].size();
+    });
+    for (auto &s : l_h) {
+      if (seen[s])
+        continue;
+      if (T.H.adj[s].empty()) {
+        n_isolated++;
+        continue;
+      }
+      size_t pos = order_H.size();
+      order_H.push_back(s);
+      seen[s] = 1;
+      for (; pos < order_H.size(); pos++)
+        for (auto &u : T.H.adj[order_H[pos]])
+          if (!seen[u]) {
+            seen[u] = 1;
+            order_H.push_back(u);
+          }
+    }
+  }
+
+  uint32_t new_mark() {
+    mark_val++;
+    if (mark_val == 0) {
+      std::fill(mark.begin(), mark.end(), 0);
+      mark_val = 1;
+    }
+    return mark_val;
+  }
+
+  bool is_branch_of(size_t u, size_t h) const { return owner[u] == h; }
+
+  // Breadth first search from src through the free vertices. Fills dist
+  // for the vertices reached (marked). Returns the distance to target, or
+  // MINOR_UNUSED.
+  size_t bfs_free(size_t src, size_t target) {
+    uint32_t mv = new_mark();
+    size_t len = 0;
+    queue[len++] = src;
+    mark[src] = mv;
+    dist[src] = 0;
+    for (size_t pos = 0; pos < len; pos++) {
+      size_t v = queue[pos];
+      for (auto &u : G.adj[v]) {
+        if (mark[u] == mv)
+          continue;
+        if (u == target)
+          return dist[v] + 1;
+        if (owner[u] != MINOR_UNUSED)
+          continue;
+        mark[u] = mv;
+        dist[u] = dist[v] + 1;
+        queue[len++] = u;
+      }
+    }
+    return MINOR_UNUSED;
+  }
+
+  // Each branch vertex needs enough neighbors for its remaining paths.
+  // tip: the current end of the path of cur_edge (if any).
+  bool fan_ok(size_t tip) {
+    for (size_t h = 0; h < k; h++) {
+      size_t b = branch[h];
+      if (b == MINOR_UNUSED)
+        continue;
+      size_t need = 0;
+      Tmask open_nb = 0;
+      for (auto &ie : inc_edges[h]) {
+        if (done[ie])
+          continue;
+        size_t h_other = T.l_edge[ie].first == h ? T.l_edge[ie].second
+                                                 : T.l_edge[ie].first;
+        if (ie == cur_edge) {
+          if (T.l_edge[ie].second == h)
+            need++;
+          continue;
+        }
+        need++;
+        open_nb |= Tmask(1) << h_other;
+      }
+      if (need == 0)
+        continue;
+      size_t avail = 0;
+      for (auto &u : G.adj[b]) {
+        size_t o = owner[u];
+        if (o == MINOR_UNUSED) {
+          avail++;
+        } else if (o < k && (open_nb & (Tmask(1) << o))) {
+          avail++;
+        } else if (u == tip && cur_edge != MINOR_UNUSED &&
+                   T.l_edge[cur_edge].second == h) {
+          avail++;
+        }
+      }
+      if (avail < need)
+        return false;
+    }
+    return true;
+  }
+
+  // Menger: are there |l_target| paths from src to the distinct vertices
+  // of l_target, disjoint except at src, whose interior vertices are free?
+  std::vector<uint8_t> free_vert;
+  bool fan_flow(size_t src, std::vector<size_t> const &l_target) {
+    free_vert.resize(n);
+    for (size_t v = 0; v < n; v++)
+      free_vert[v] = owner[v] == MINOR_UNUSED;
+    return disjoint_fan(G, src, l_target, free_vert, false).has_value();
+  }
+
+  // Phase A pruning.
+  bool branch_ok(size_t h) {
+    if (!fan_ok(MINOR_UNUSED))
+      return false;
+    for (auto &h2 : T.H.adj[h]) {
+      if (branch[h2] == MINOR_UNUSED)
+        continue;
+      if (bfs_free(branch[h], branch[h2]) == MINOR_UNUSED)
+        return false;
+    }
+    // Menger for every placed branch vertex towards its placed neighbors.
+    for (size_t h1 = 0; h1 < k; h1++) {
+      if (branch[h1] == MINOR_UNUSED)
+        continue;
+      std::vector<size_t> l_target;
+      for (auto &h2 : T.H.adj[h1])
+        if (branch[h2] != MINOR_UNUSED)
+          l_target.push_back(branch[h2]);
+      if (l_target.size() >= 2 && !fan_flow(branch[h1], l_target))
+        return false;
+    }
+    return true;
+  }
+
+  bool twin_ok(size_t h, size_t v) const {
+    for (auto &pr : T.twin_order) {
+      if (pr.second == h && branch[pr.first] != MINOR_UNUSED &&
+          v < branch[pr.first])
+        return false;
+      if (pr.first == h && branch[pr.second] != MINOR_UNUSED &&
+          v > branch[pr.second])
+        return false;
+    }
+    return true;
+  }
+
+  bool place_branch(size_t pos) {
+    if (pos == order_H.size()) {
+      in_routing = true;
+      n_route = 0;
+      bool result = route_next();
+      in_routing = false;
+      if (route_aborted) {
+        route_aborted = false;
+        incomplete = true;
+      }
+      return result;
+    }
+    size_t h = order_H[pos];
+    size_t deg_h = T.H.adj[h].size();
+    std::vector<size_t> l_cand;
+    std::vector<uint8_t> in_pref(n, 0);
+    if (!l_pref.empty())
+      for (auto &v : l_pref[h]) {
+        l_cand.push_back(v);
+        in_pref[v] = 1;
+      }
+    for (size_t v = 0; v < n; v++)
+      if (!in_pref[v])
+        l_cand.push_back(v);
+    for (auto &v : l_cand) {
+      if (owner[v] != MINOR_UNUSED || G.adj[v].size() < deg_h ||
+          !twin_ok(h, v))
+        continue;
+      if (!count_node())
+        return false;
+      owner[v] = h;
+      branch[h] = v;
+      if (branch_ok(h) && place_branch(pos + 1))
+        return true;
+      owner[v] = MINOR_UNUSED;
+      branch[h] = MINOR_UNUSED;
+      if (aborted)
+        return false;
+    }
+    return false;
+  }
+
+  // Phase B pruning: all the remaining paths are possible. The Menger
+  // check (with_flow) is more expensive and is done only between two paths.
+  bool routing_ok(size_t tip, bool with_flow) {
+    for (size_t ie = 0; ie < m_H; ie++) {
+      if (done[ie])
+        continue;
+      size_t src = (ie == cur_edge) ? tip : branch[T.l_edge[ie].first];
+      if (bfs_free(src, branch[T.l_edge[ie].second]) == MINOR_UNUSED)
+        return false;
+    }
+    if (!fan_ok(tip))
+      return false;
+    if (!with_flow)
+      return true;
+    // Menger for every branch vertex towards the other ends of its
+    // remaining paths.
+    for (size_t h = 0; h < k; h++) {
+      size_t b = branch[h];
+      if (b == MINOR_UNUSED)
+        continue;
+      std::vector<size_t> l_target;
+      for (auto &ie : inc_edges[h]) {
+        if (done[ie])
+          continue;
+        if (ie == cur_edge) {
+          if (T.l_edge[ie].second == h && tip != b)
+            l_target.push_back(tip);
+          continue;
+        }
+        size_t h_other = T.l_edge[ie].first == h ? T.l_edge[ie].second
+                                                 : T.l_edge[ie].first;
+        l_target.push_back(branch[h_other]);
+      }
+      if (l_target.size() >= 2 && !fan_flow(b, l_target))
+        return false;
+    }
+    return true;
+  }
+
+  bool route_next() {
+    if (!routing_ok(MINOR_UNUSED, true))
+      return false;
+    // Choose the remaining edge whose shortest possible path is the
+    // longest: it is the most constrained.
+    size_t best_ie = MINOR_UNUSED, best_d = 0;
+    for (size_t ie = 0; ie < m_H; ie++) {
+      if (done[ie])
+        continue;
+      size_t d =
+          bfs_free(branch[T.l_edge[ie].first], branch[T.l_edge[ie].second]);
+      if (d == MINOR_UNUSED)
+        return false;
+      if (best_ie == MINOR_UNUSED || d > best_d) {
+        best_ie = ie;
+        best_d = d;
+      }
+    }
+    if (best_ie == MINOR_UNUSED) {
+      // All paths routed. The isolated vertices of H take free vertices.
+      size_t n_free = 0;
+      for (size_t v = 0; v < n; v++)
+        if (owner[v] == MINOR_UNUSED)
+          n_free++;
+      if (n_free < n_isolated)
+        return false;
+      for (size_t h = 0; h < k; h++) {
+        if (!T.H.adj[h].empty())
+          continue;
+        for (size_t v = 0; v < n; v++)
+          if (owner[v] == MINOR_UNUSED) {
+            owner[v] = h;
+            branch[h] = v;
+            break;
+          }
+      }
+      return true;
+    }
+    cur_edge = best_ie;
+    paths[best_ie] = {branch[T.l_edge[best_ie].first]};
+    if (extend())
+      return true;
+    paths[best_ie].clear();
+    cur_edge = MINOR_UNUSED;
+    return false;
+  }
+
+  bool extend() {
+    if (!count_node())
+      return false;
+    size_t ie = cur_edge;
+    std::vector<size_t> &path = paths[ie];
+    size_t tip = path.back();
+    size_t target = branch[T.l_edge[ie].second];
+    auto finish_and_continue = [&]() -> bool {
+      path.push_back(target);
+      done[ie] = 1;
+      cur_edge = MINOR_UNUSED;
+      if (route_next())
+        return true;
+      done[ie] = 0;
+      cur_edge = ie;
+      path.pop_back();
+      return false;
+    };
+    // Chordless: if the end is adjacent to the target, the path ends.
+    if (std::binary_search(G.adj[tip].begin(), G.adj[tip].end(), target))
+      return finish_and_continue();
+    // Candidates, closest to the target first.
+    std::vector<std::pair<size_t, size_t>> l_cand;
+    {
+      // distances from the target through free vertices
+      uint32_t mv = new_mark();
+      size_t len = 0;
+      queue[len++] = target;
+      mark[target] = mv;
+      dist[target] = 0;
+      for (size_t pos = 0; pos < len; pos++) {
+        size_t v = queue[pos];
+        for (auto &u : G.adj[v])
+          if (mark[u] != mv && owner[u] == MINOR_UNUSED) {
+            mark[u] = mv;
+            dist[u] = dist[v] + 1;
+            queue[len++] = u;
+          }
+      }
+      for (auto &u : G.adj[tip]) {
+        if (owner[u] != MINOR_UNUSED || mark[u] != mv)
+          continue;
+        // chordless: u is not adjacent to the previous vertices
+        bool ok = true;
+        for (size_t i = 0; i + 1 < path.size(); i++)
+          if (std::binary_search(G.adj[u].begin(), G.adj[u].end(), path[i]))
+            ok = false;
+        if (ok)
+          l_cand.push_back({dist[u], u});
+      }
+    }
+    std::sort(l_cand.begin(), l_cand.end());
+    for (auto &pr : l_cand) {
+      size_t u = pr.second;
+      owner[u] = k + ie;
+      path.push_back(u);
+      if (routing_ok(u, false) && extend())
+        return true;
+      path.pop_back();
+      owner[u] = MINOR_UNUSED;
+      if (route_aborted || aborted)
+        return false;
+    }
+    return false;
+  }
+
+  std::optional<TopoModel> solve() {
+    stats.n_csp++;
+    if (!place_branch(0))
+      return {};
+    TopoModel M;
+    M.branch = branch;
+    M.paths = paths;
+    return M;
+  }
+};
+
+// Reduction for topological minors. The suppressed vertices of degree 2
+// are stored as the expansion of the new edges: exp[{a, b}] with a < b is
+// the list of the vertices between a and b.
+struct TopoReduction {
+  bool changed;
+  std::vector<size_t> l_keep;
+  SimpleGraph G_red;
+  std::map<std::pair<size_t, size_t>, std::vector<size_t>> exp;
+};
+
+inline TopoReduction reduce_graph_topo(SimpleGraph const &G,
+                                       size_t min_deg_H) {
+  size_t n = G.n;
+  std::vector<std::set<size_t>> adj(n);
+  for (size_t v = 0; v < n; v++)
+    adj[v] = std::set<size_t>(G.adj[v].begin(), G.adj[v].end());
+  std::map<std::pair<size_t, size_t>, std::vector<size_t>> exp;
+  // The vertices strictly between x and y on the expanded edge.
+  auto get_exp = [&](size_t x, size_t y) -> std::vector<size_t> {
+    auto iter = exp.find({std::min(x, y), std::max(x, y)});
+    if (iter == exp.end())
+      return {};
+    std::vector<size_t> l = iter->second;
+    if (x > y)
+      std::reverse(l.begin(), l.end());
+    return l;
+  };
+  std::vector<uint8_t> alive(n, 1);
+  bool changed = false;
+  std::vector<size_t> work;
+  for (size_t v = 0; v < n; v++)
+    work.push_back(v);
+  while (!work.empty()) {
+    size_t v = work.back();
+    work.pop_back();
+    if (!alive[v])
+      continue;
+    size_t d = adj[v].size();
+    bool reducible = (d == 0 && min_deg_H >= 1) ||
+                     (d == 1 && min_deg_H >= 2) ||
+                     (d == 2 && min_deg_H >= 3);
+    if (!reducible)
+      continue;
+    changed = true;
+    alive[v] = 0;
+    std::vector<size_t> l_nb(adj[v].begin(), adj[v].end());
+    if (d == 2) {
+      size_t a = l_nb[0], b = l_nb[1];
+      if (adj[a].count(b) == 0) {
+        // The edge {a, b} replaces the path a - v - b. If {a, b} is
+        // already an edge, at most one of the two can be used by a model.
+        std::vector<size_t> l = get_exp(a, v);
+        l.push_back(v);
+        std::vector<size_t> l2 = get_exp(v, b);
+        l.insert(l.end(), l2.begin(), l2.end());
+        exp[{a, b}] = l;
+        adj[a].insert(b);
+        adj[b].insert(a);
+      }
+    }
+    for (auto &u : l_nb) {
+      adj[u].erase(v);
+      exp.erase({std::min(u, v), std::max(u, v)});
+      work.push_back(u);
+    }
+    adj[v].clear();
+  }
+  TopoReduction res;
+  res.changed = changed;
+  for (size_t v = 0; v < n; v++)
+    if (alive[v])
+      res.l_keep.push_back(v);
+  std::vector<size_t> map(n, MINOR_UNUSED);
+  for (size_t i = 0; i < res.l_keep.size(); i++)
+    map[res.l_keep[i]] = i;
+  res.G_red.n = res.l_keep.size();
+  res.G_red.adj.resize(res.G_red.n);
+  for (size_t i = 0; i < res.l_keep.size(); i++)
+    for (auto &u : adj[res.l_keep[i]])
+      res.G_red.adj[i].push_back(map[u]);
+  res.exp = exp;
+  return res;
+}
+
+inline std::optional<TopoModel> find_topo_rec(SimpleGraph const &G,
+                                              MinorTarget const &T,
+                                              MinorStats &stats,
+                                              std::ostream &os) {
+  size_t k = T.k;
+  if (k == 0)
+    return TopoModel{{}, {}};
+  if (G.n < k || G.nb_edge() < T.nb_edge)
+    return {};
+  if (!degree_sequence_dominated(G, T))
+    return {};
+  // Reductions
+  TopoReduction red = reduce_graph_topo(G, T.min_deg);
+  if (red.changed) {
+    std::optional<TopoModel> opt = find_topo_rec(red.G_red, T, stats, os);
+    if (!opt)
+      return {};
+    TopoModel M;
+    for (auto &b : opt->branch)
+      M.branch.push_back(red.l_keep[b]);
+    for (auto &path_red : opt->paths) {
+      std::vector<size_t> path;
+      for (size_t i = 0; i < path_red.size(); i++) {
+        size_t x = red.l_keep[path_red[i]];
+        path.push_back(x);
+        if (i + 1 < path_red.size()) {
+          size_t y = red.l_keep[path_red[i + 1]];
+          auto iter = red.exp.find({std::min(x, y), std::max(x, y)});
+          if (iter != red.exp.end()) {
+            std::vector<size_t> l = iter->second;
+            if (x > y)
+              std::reverse(l.begin(), l.end());
+            path.insert(path.end(), l.begin(), l.end());
+          }
+        }
+      }
+      M.paths.push_back(path);
+    }
+    return M;
+  }
+  // Decomposition. A subdivision of a connected (resp. 2-connected) graph
+  // is connected (resp. 2-connected).
+  std::vector<std::vector<size_t>> l_piece;
+  if (T.two_connected) {
+    l_piece = blocks(G);
+  } else if (T.connected) {
+    l_piece = connected_components(G);
+  }
+  if (l_piece.size() > 1) {
+    std::sort(l_piece.begin(), l_piece.end(),
+              [](std::vector<size_t> const &x, std::vector<size_t> const &y) {
+                return x.size() > y.size();
+              });
+    for (auto &piece : l_piece) {
+      if (piece.size() < k)
+        continue;
+      SimpleGraph G_piece = induced_subgraph(G, piece);
+      std::optional<TopoModel> opt = find_topo_rec(G_piece, T, stats, os);
+      if (opt) {
+        TopoModel M;
+        for (auto &b : opt->branch)
+          M.branch.push_back(piece[b]);
+        for (auto &path : opt->paths) {
+          std::vector<size_t> path_G;
+          for (auto &x : path)
+            path_G.push_back(piece[x]);
+          M.paths.push_back(path_G);
+        }
+        return M;
+      }
+    }
+    return {};
+  }
+  // A topological minor is a minor.
+  std::optional<std::vector<size_t>> opt_minor =
+      find_model_rec(G, T, stats, os);
+  if (!opt_minor)
+    return {};
+  std::optional<TopoModel> opt_conv = minor_to_topological(G, T, *opt_minor);
+  if (opt_conv)
+    return opt_conv;
+#ifdef DEBUG_GRAPH_MINOR
+  os << "MINOR: topological search on n=" << G.n << " m=" << G.nb_edge()
+     << "\n";
+#endif
+  // The branch vertices are tried first in the branch sets of the minor
+  // model. No order is good for all the cases, so both are run alternately
+  // (a portfolio). Each run has a total node cap, and the routing of each
+  // choice of branch vertices has a node budget; the choices that exceed it
+  // are skipped. A run that is not stopped by the cap and skipped nothing is
+  // complete. At each round the cap is multiplied by 4 and the budget by 2.
+  // Two orders of the candidates inside B_h: by decreasing degree, or by
+  // increasing sum of the distances (inside B_h) to the ports of B_h, i.e.
+  // the vertices of B_h adjacent to the branch sets of the neighbors of h (a
+  // central vertex is a natural branch vertex).
+  std::vector<size_t> const &lab = *opt_minor;
+  std::vector<std::vector<size_t>> l_pref(k), l_pref_central(k);
+  for (size_t v = 0; v < G.n; v++)
+    if (lab[v] != MINOR_UNUSED)
+      l_pref[lab[v]].push_back(v);
+  {
+    std::vector<size_t> sum_dist(G.n, 0), dist_loc(G.n);
+    for (size_t h = 0; h < k; h++) {
+      for (auto &p : l_pref[h]) {
+        bool is_port = false;
+        for (auto &u : G.adj[p])
+          if (lab[u] != MINOR_UNUSED && lab[u] != h &&
+              (T.adj_mask[h] & (Tmask(1) << lab[u])))
+            is_port = true;
+        if (!is_port)
+          continue;
+        for (auto &v : l_pref[h])
+          dist_loc[v] = MINOR_UNUSED;
+        std::vector<size_t> queue{p};
+        dist_loc[p] = 0;
+        for (size_t pos = 0; pos < queue.size(); pos++) {
+          size_t v = queue[pos];
+          for (auto &u : G.adj[v])
+            if (lab[u] == h && dist_loc[u] == MINOR_UNUSED) {
+              dist_loc[u] = dist_loc[v] + 1;
+              queue.push_back(u);
+            }
+        }
+        for (auto &v : l_pref[h])
+          sum_dist[v] += dist_loc[v];
+      }
+      l_pref_central[h] = l_pref[h];
+      std::stable_sort(l_pref_central[h].begin(), l_pref_central[h].end(),
+                       [&](size_t x, size_t y) {
+                         return sum_dist[x] < sum_dist[y];
+                       });
+      std::stable_sort(l_pref[h].begin(), l_pref[h].end(),
+                       [&](size_t x, size_t y) {
+                         return G.adj[x].size() > G.adj[y].size();
+                       });
+    }
+  }
+  size_t budget = 100;
+  size_t cap = 10000;
+  while (true) {
+    for (int strategy : {0, 1}) {
+      TopoSearch search(G, T, stats);
+      search.l_pref = (strategy == 0) ? l_pref : l_pref_central;
+      search.route_budget = budget;
+      search.node_cap = cap;
+      std::optional<TopoModel> opt = search.solve();
+      if (opt)
+        return opt;
+      if (!search.aborted && !search.incomplete)
+        return {};
+    }
+    budget *= 2;
+    cap *= 4;
+  }
+}
+
+template <typename Tgr>
+std::optional<TopoModel> find_topo_model(Tgr const &G, Tgr const &H,
+                                         std::ostream &os) {
+#ifdef TIMINGS_GRAPH_MINOR
+  MicrosecondTime time;
+#endif
+  SimpleGraph sG = to_simple_graph(G);
+  SimpleGraph sH = to_simple_graph(H);
+  MinorTarget T = build_target(sH, false);
+  MinorStats stats;
+  std::optional<TopoModel> opt = find_topo_rec(sG, T, stats, os);
+#ifdef TIMINGS_GRAPH_MINOR
+  os << "|MINOR: find_topo_model|=" << time << " n_node=" << stats.n_node
+     << " n_csp=" << stats.n_csp << "\n";
+#endif
+  if (opt && !is_topo_model(sG, T, *opt)) {
+    std::cerr << "MINOR: The topological model found is incorrect\n";
+    throw TerminalException{1};
+  }
+  return opt;
+}
+
+} // namespace graph_minor
+
 // Checks that model is a minor model of H in G.
 template <typename Tgr>
 bool GRAPH_IsMinorModel(Tgr const &G, Tgr const &H,
@@ -1462,6 +2613,75 @@ bool GRAPH_IsMinor(Tgr const &G, Tgr const &H, std::ostream &os) {
 template <typename Tgr>
 bool GRAPH_IsInducedMinor(Tgr const &G, Tgr const &H, std::ostream &os) {
   return GRAPH_FindInducedMinorModel(G, H, os).has_value();
+}
+
+
+// A topological minor model of H in G: a subdivision of H in G.
+// branch_vertices[h] is the vertex of G representing the vertex h of H, and
+// for each edge edges[i] = {h1, h2} of H, paths[i] is a path of G from
+// branch_vertices[h1] to branch_vertices[h2]. The interiors of the paths are
+// pairwise disjoint and contain no branch vertex.
+struct TopologicalMinorModel {
+  std::vector<size_t> branch_vertices;
+  std::vector<std::pair<size_t, size_t>> edges;
+  std::vector<std::vector<size_t>> paths;
+};
+
+// Checks a topological minor model.
+template <typename Tgr>
+bool GRAPH_IsTopologicalMinorModel(Tgr const &G, Tgr const &H,
+                                   TopologicalMinorModel const &model) {
+  using namespace graph_minor;
+  SimpleGraph sG = to_simple_graph(G);
+  SimpleGraph sH = to_simple_graph(H);
+  if (sH.n > MAX_MINOR_VERT)
+    return false;
+  MinorTarget T = build_target(sH, false);
+  if (model.edges.size() != T.l_edge.size() ||
+      model.paths.size() != T.l_edge.size())
+    return false;
+  // Reorder the paths according to T.l_edge.
+  std::map<std::pair<size_t, size_t>, size_t> map_edge;
+  for (size_t ie = 0; ie < T.l_edge.size(); ie++)
+    map_edge[T.l_edge[ie]] = ie;
+  TopoModel M;
+  M.branch = model.branch_vertices;
+  M.paths.resize(T.l_edge.size());
+  std::vector<uint8_t> seen(T.l_edge.size(), 0);
+  for (size_t i = 0; i < model.edges.size(); i++) {
+    size_t h1 = model.edges[i].first, h2 = model.edges[i].second;
+    std::vector<size_t> path = model.paths[i];
+    if (h1 > h2) {
+      std::swap(h1, h2);
+      std::reverse(path.begin(), path.end());
+    }
+    auto iter = map_edge.find({h1, h2});
+    if (iter == map_edge.end() || seen[iter->second])
+      return false;
+    seen[iter->second] = 1;
+    M.paths[iter->second] = path;
+  }
+  return is_topo_model(sG, T, M);
+}
+
+// Returns a topological minor model of H in G if one exists. H is a
+// topological minor of G if G contains a subdivision of H as a subgraph.
+template <typename Tgr>
+std::optional<TopologicalMinorModel>
+GRAPH_FindTopologicalMinorModel(Tgr const &G, Tgr const &H, std::ostream &os) {
+  using namespace graph_minor;
+  std::optional<TopoModel> opt = find_topo_model(G, H, os);
+  if (!opt)
+    return {};
+  SimpleGraph sH = to_simple_graph(H);
+  MinorTarget T = build_target(sH, false);
+  TopologicalMinorModel model{opt->branch, T.l_edge, opt->paths};
+  return model;
+}
+
+template <typename Tgr>
+bool GRAPH_IsTopologicalMinor(Tgr const &G, Tgr const &H, std::ostream &os) {
+  return GRAPH_FindTopologicalMinorModel(G, H, os).has_value();
 }
 
 // clang-format off
