@@ -444,6 +444,18 @@ template <typename T> struct use_hnf_mod_D {
   static const bool value = false;
 };
 
+// Whether a computation over the field T of the rationals may be redone over
+// its integer ring (underlying_ring) when the data is integral: an adjugate
+// in place of an inverse, a numerator matrix in place of a fraction one. The
+// values are the same, but the intermediate ones are larger than over the
+// field, so the multiprecision rationals opt in explicitly in their own
+// headers (mpq_class, fmpq_class, the boost rationals) and the rationals over
+// a machine integer, Rational<int> and the like, stay out: over them the
+// detour would wrap silently where the field computation does not.
+template <typename T> struct use_integer_ring_detour {
+  static const bool value = false;
+};
+
 // Whether SmithNormalFormInvariant uses the Kannan-Bachem alternation of
 // modulo-D Hermite reductions (SmithNormalFormInvariantModD_or_none).
 // Benchmarked OFF for mpz_class: unlike the row-only Hermite elimination,

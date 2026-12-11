@@ -1045,6 +1045,10 @@ template <> struct use_hnf_mod_D<fmpz_class> {
   static const bool value = true;
 };
 
+template <> struct use_integer_ring_detour<fmpq_class> {
+  static const bool value = true;
+};
+
 template <> struct is_totally_ordered<fmpz_class> {
   static const bool value = true;
 };

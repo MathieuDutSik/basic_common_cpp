@@ -92,6 +92,10 @@ template <> struct is_implementation_of_Q<NT_BOOST_RAT> {
   static const bool value = true;
 };
 
+template <> struct use_integer_ring_detour<NT_BOOST_RAT> {
+  static const bool value = true;
+};
+
 template <> struct is_ring_field<NT_BOOST_INT> {
   static const bool value = false;
 };
