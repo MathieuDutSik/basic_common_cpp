@@ -423,6 +423,8 @@ set(
   GRAPH_ComputeAutGroup
   GRAPH_TestMinor
   GRAPH_TestMinorCorrectness
+  GRAPH_TestDomination
+  GRAPH_TestDominationCorrectness
   TestPadic
 )
 foreach(target IN LISTS GRAPH_PROGRAMS)
