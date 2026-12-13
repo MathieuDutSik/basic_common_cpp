@@ -72,15 +72,16 @@ template <typename T> MyMatrix<T> MatrixPower(MyMatrix<T> const &M, int64_t e) {
   return res;
 }
 
-// p(M) for the polynomial p with integer coefficients, by Horner.
-template <typename T>
-MyMatrix<T> EvaluatePolynomialMatrix(std::vector<int64_t> const &coeff,
+// p(M) for the polynomial p with integer coefficients of any type, by
+// Horner.
+template <typename T, typename Tcoef>
+MyMatrix<T> EvaluatePolynomialMatrix(std::vector<Tcoef> const &coeff,
                                      MyMatrix<T> const &M) {
   int n = M.rows();
   MyMatrix<T> res = ZeroMatrix<T>(n, n);
   for (size_t k = coeff.size(); k-- > 0;) {
     res = res * M;
-    T c = UniversalScalarConversion<T, int64_t>(coeff[k]);
+    T c = UniversalScalarConversion<T, Tcoef>(coeff[k]);
     for (int i = 0; i < n; i++) {
       res(i, i) += c;
     }
