@@ -10,6 +10,11 @@
 #   * random:    random small graphs compared with a brute force
 #                enumeration, for minors, induced minors and topological
 #                minors;
+#   * literature: instances whose answers come from theorems of the books
+#                and papers on graph minors (Kuratowski, Wagner, Hall,
+#                Hadwiger and Hajos for small t, apex, outerplanar and
+#                toroidal graphs, grids, doubled cycles, excluded minors of
+#                treewidth 3 and pathwidth 1);
 #   * families:  two families of minor-minimal graphs. For each family
 #                (X_i), X_i is not a minor of X_j for i != j, and X_i - e and
 #                X_i / e contain no X_j as a minor.
@@ -21,6 +26,8 @@
 #   * ProjectivePlane/P2_00 ... P2_34: p2_forbidden_minors(), the 35 forbidden
 #     minors of the projective plane (Archdeacon, Theorem 6.5.1 of Mohar and
 #     Thomassen, Graphs on surfaces).
+#
+# Harder instances of the same kind are in run_benchmark.sh.
 #
 # Any failure aborts the script with a non-zero exit status.
 #
@@ -58,6 +65,8 @@ for seed in 1 2; do
   echo "----- random seed=$seed -----"
   "$PROG" random "$seed" 1000
 done
+echo "----- literature -----"
+"$PROG" literature
 echo "----- families: Petersen family -----"
 "$PROG" families "$HERE"/PetersenFamily/PF_*
 echo "----- families: forbidden minors of the projective plane -----"
