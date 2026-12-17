@@ -161,6 +161,12 @@ std::vector<BenchInstance> get_instances() {
       Kab(4, 5), false, 0);
   add("ToroidalGrid5x5_K45", "hard", []() { return toroidal_grid(5, 5); },
       Kab(4, 5), false, 0);
+  add("ToroidalGrid5x5_K35", "quick", []() { return toroidal_grid(5, 5); },
+      Kab(3, 5), false, 1);
+  add("ToroidalGrid5x5_K44", "medium", []() { return toroidal_grid(5, 5); },
+      Kab(4, 4), false, 1);
+  add("ToroidalGrid5x5_TK44", "hard", []() { return toroidal_grid(5, 5); },
+      Kab(4, 4), true, -1);
   add("ToroidalGrid5x5_TK5", "medium", []() { return toroidal_grid(5, 5); },
       K(5), true, -1);
   add("TriangulatedTorus4x4_K7", "quick",

@@ -137,7 +137,11 @@
 //     flow in each branch set otherwise;
 //   * if the conversion fails, a dedicated search: choice of the branch
 //     vertices, then routing of chordless disjoint paths, with pruning by
-//     reachability, neighbor counts and Menger (max flow) conditions.
+//     reachability, neighbor counts, Menger (max flow) conditions and
+//     counting: the path of {h, h'} needs at least d - 1 interior vertices,
+//     d being the distance between b(h) and b(h') through the free
+//     vertices, and the interiors are disjoint (e.g. K_{4,4} is not a
+//     topological minor of the 5 x 5 toroidal grid, while it is a minor).
 //
 // The main functions are:
 //   GRAPH_FindMinorModel(G, H, os)        : the model if it exists.
@@ -3007,17 +3011,39 @@ struct TopoSearch {
     return disjoint_fan(G, src, l_target, free_vert, false).has_value();
   }
 
+  // Counting: the paths have disjoint interiors made of free vertices, and
+  // the path of edge ie needs at least d_ie - 1 of them, d_ie being the
+  // distance between its ends through free vertices. The branch vertices
+  // not yet placed need free vertices too.
+  size_t n_free_avail() const {
+    size_t cnt = 0;
+    for (size_t v = 0; v < n; v++)
+      if (owner[v] == MINOR_UNUSED)
+        cnt++;
+    for (size_t h = 0; h < k; h++)
+      if (branch[h] == MINOR_UNUSED)
+        cnt = cnt > 0 ? cnt - 1 : 0;
+    return cnt;
+  }
+
   // Phase A pruning.
   std::vector<size_t> l_target_work;
-  bool branch_ok(size_t h) {
+  bool branch_ok() {
     if (!fan_ok(MINOR_UNUSED))
       return false;
-    for (auto &h2 : T.H.adj[h]) {
-      if (branch[h2] == MINOR_UNUSED)
+    size_t need = 0;
+    for (size_t ie = 0; ie < m_H; ie++) {
+      size_t b1 = branch[T.l_edge[ie].first];
+      size_t b2 = branch[T.l_edge[ie].second];
+      if (b1 == MINOR_UNUSED || b2 == MINOR_UNUSED)
         continue;
-      if (bfs_free(branch[h], branch[h2]) == MINOR_UNUSED)
+      size_t d = bfs_free(b1, b2);
+      if (d == MINOR_UNUSED)
         return false;
+      need += d - 1;
     }
+    if (need > n_free_avail())
+      return false;
     // Menger for every placed branch vertex towards its placed neighbors.
     for (size_t h1 = 0; h1 < k; h1++) {
       if (branch[h1] == MINOR_UNUSED)
@@ -3077,7 +3103,7 @@ struct TopoSearch {
         return false;
       owner[v] = h;
       branch[h] = v;
-      if (branch_ok(h) && place_branch(pos + 1))
+      if (branch_ok() && place_branch(pos + 1))
         return true;
       owner[v] = MINOR_UNUSED;
       branch[h] = MINOR_UNUSED;
@@ -3090,13 +3116,18 @@ struct TopoSearch {
   // Phase B pruning: all the remaining paths are possible. The Menger
   // check (with_flow) is more expensive and is done only between two paths.
   bool routing_ok(size_t tip, bool with_flow) {
+    size_t need = 0;
     for (size_t ie = 0; ie < m_H; ie++) {
       if (done[ie])
         continue;
       size_t src = (ie == cur_edge) ? tip : branch[T.l_edge[ie].first];
-      if (bfs_free(src, branch[T.l_edge[ie].second]) == MINOR_UNUSED)
+      size_t d = bfs_free(src, branch[T.l_edge[ie].second]);
+      if (d == MINOR_UNUSED)
         return false;
+      need += d - 1;
     }
+    if (need > n_free_avail())
+      return false;
     if (!fan_ok(tip))
       return false;
     if (!with_flow)
