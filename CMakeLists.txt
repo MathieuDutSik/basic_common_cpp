@@ -423,6 +423,7 @@ set(
   GRAPH_ComputeAutGroup
   GRAPH_TestMinor
   GRAPH_TestMinorCorrectness
+  GRAPH_BenchMinor
   GRAPH_TestDomination
   GRAPH_TestDominationCorrectness
   TestPadic

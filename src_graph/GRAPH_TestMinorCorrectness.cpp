@@ -23,35 +23,27 @@
 //   * X_i is not a minor of X_j for i != j;
 //   * X_i - e and X_i / e do not contain any X_j as a minor.
 //
+// GRAPH_TestMinorCorrectness literature
+//   Instances whose answers come from theorems of the books and papers on
+//   graph minors: Kuratowski and Wagner, the K_5-minor-free and
+//   K_{3,3}-minor-free clique-sums, Hadwiger numbers of K_{a,b}, Hadwiger
+//   and Hajos for small t (Mycielski, Kneser and Catlin graphs), apex
+//   graphs, graphs on the torus, outerplanar graphs, grids, the antichain
+//   of doubled cycles for topological minors, and the excluded minors of
+//   treewidth 3, of outerplanarity and of pathwidth 1.
+//
 // Every model returned is checked. The program exits with a non-zero
 // status if any test fails.
 
 // clang-format off
 #include "GRAPH_GraphicalFunctions.h"
 #include "GRAPH_Minor.h"
+#include "GRAPH_MinorFamilies.h"
+#include <chrono>
 #include <random>
 // clang-format on
 
-using Tgr = GraphListAdj;
-using Tedges = std::vector<std::pair<size_t, size_t>>;
-
-Tedges get_edges(Tgr const &G) {
-  Tedges l_edge;
-  for (size_t v = 0; v < G.GetNbVert(); v++)
-    for (auto &u : G.Adjacency(v))
-      if (v < u)
-        l_edge.push_back({v, u});
-  return l_edge;
-}
-
-Tgr from_edges(size_t n, Tedges const &l_edge) {
-  Tgr G(n);
-  for (auto &e : l_edge) {
-    G.AddAdjacent(e.first, e.second);
-    G.AddAdjacent(e.second, e.first);
-  }
-  return G;
-}
+using namespace graph_minor_families;
 
 Tgr delete_edge(Tgr const &G, size_t i_edge) {
   Tedges l_edge = get_edges(G);
@@ -74,67 +66,6 @@ Tgr contract_edge(Tgr const &G, size_t i_edge) {
   }
   Tedges l_edge_contr(set_edge.begin(), set_edge.end());
   return from_edges(G.GetNbVert() - 1, l_edge_contr);
-}
-
-Tgr subdivide_all(Tgr const &G) {
-  size_t n = G.GetNbVert();
-  Tedges l_edge;
-  for (auto &e : get_edges(G)) {
-    l_edge.push_back({e.first, n});
-    l_edge.push_back({n, e.second});
-    n++;
-  }
-  return from_edges(n, l_edge);
-}
-
-Tgr relabel(Tgr const &G, std::mt19937 &rng) {
-  size_t n = G.GetNbVert();
-  std::vector<size_t> sigma(n);
-  for (size_t i = 0; i < n; i++)
-    sigma[i] = i;
-  std::shuffle(sigma.begin(), sigma.end(), rng);
-  Tedges l_edge;
-  for (auto &e : get_edges(G))
-    l_edge.push_back({sigma[e.first], sigma[e.second]});
-  return from_edges(n, l_edge);
-}
-
-Tgr random_graph(size_t n, double p, std::mt19937 &rng) {
-  std::uniform_real_distribution<double> unif(0, 1);
-  Tedges l_edge;
-  for (size_t i = 0; i < n; i++)
-    for (size_t j = i + 1; j < n; j++)
-      if (unif(rng) < p)
-        l_edge.push_back({i, j});
-  return from_edges(n, l_edge);
-}
-
-Tgr cycle_graph(size_t n) {
-  Tedges l_edge;
-  for (size_t i = 0; i < n; i++)
-    l_edge.push_back({i, (i + 1) % n});
-  return from_edges(n, l_edge);
-}
-
-Tgr complete_graph(size_t n) {
-  Tedges l_edge;
-  for (size_t i = 0; i < n; i++)
-    for (size_t j = i + 1; j < n; j++)
-      l_edge.push_back({i, j});
-  return from_edges(n, l_edge);
-}
-
-Tgr grid_graph(size_t a, size_t b) {
-  Tedges l_edge;
-  for (size_t i = 0; i < a; i++)
-    for (size_t j = 0; j < b; j++) {
-      size_t v = i * b + j;
-      if (i + 1 < a)
-        l_edge.push_back({v, v + b});
-      if (j + 1 < b)
-        l_edge.push_back({v, v + 1});
-    }
-  return from_edges(a * b, l_edge);
 }
 
 // Random chordal graph: each new vertex is joined to a clique of the
@@ -487,12 +418,255 @@ void test_families(Tester &tester, std::vector<Tgr> const &l_graph) {
   }
 }
 
+bool is_planar(Tgr const &G) {
+  return graph_minor::is_planar(graph_minor::to_simple_graph(G));
+}
+
+// Tests whose answers come from theorems of the literature on graph minors
+// and topological graph theory. The references are the books
+//   [D]   Z. Dvorak, Graph minors: theory and applications, 2025,
+//   [NO]  J. Nesetril, P. Ossona de Mendez, Sparsity, 2012,
+//   [CFK] M. Cygan et al., Parameterized algorithms, 2015,
+//   [GT]  J. L. Gross, T. W. Tucker, Topological graph theory, 1987,
+// and the papers cited below. The sizes are chosen so that the whole runs
+// in a few seconds. Harder instances of the same families are in the
+// benchmark GRAPH_BenchMinor.
+void test_literature(Tester &tester) {
+  std::mt19937 rng(7);
+  auto time_start = std::chrono::steady_clock::now();
+  auto end_section = [&](std::string const &name) -> void {
+    auto time_end = std::chrono::steady_clock::now();
+    std::chrono::duration<double> dur = time_end - time_start;
+    std::cerr << "literature: " << name << " time=" << dur.count() << "s\n";
+    time_start = time_end;
+  };
+  Tgr K33 = complete_bipartite_graph(3, 3), K5 = complete_graph(5);
+  // (1) Kuratowski and Wagner [GT, Section 1.4], [D, Chapter 1]: G is
+  // planar iff it has no minor K_5, K_{3,3}, iff it has no topological
+  // minor K_5, K_{3,3}.
+  for (size_t a = 3; a <= 6; a++)
+    for (size_t b = a; b <= 6; b++) {
+      Tgr G = relabel(triangulated_grid(a, b, rng), rng);
+      std::string what = "triangulated grid " + std::to_string(a) + "x" +
+                         std::to_string(b);
+      tester.check(G, K5, false, 0, "K5 in planar " + what);
+      tester.check(G, K33, false, 0, "K33 in planar " + what);
+    }
+  size_t n_nonplanar = 0;
+  for (size_t iter = 0; iter < 60; iter++) {
+    Tgr G = random_graph(7 + iter % 6, 0.3 + 0.03 * (iter % 7), rng);
+    bool planar = is_planar(G);
+    std::string what = "Kuratowski random " + std::to_string(iter);
+    bool m5 = tester.check(G, K5, false, -1, what + " K5");
+    bool m33 = tester.check(G, K33, false, -1, what + " K33");
+    bool t5 = tester.check_topo(G, K5, -1, what + " K5");
+    bool t33 = tester.check_topo(G, K33, -1, what + " K33");
+    if (!planar)
+      n_nonplanar++;
+    if ((m5 || m33) == planar || (t5 || t33) == planar) {
+      std::cerr << "FAIL: Wagner or Kuratowski theorem for " << what
+                << " planar=" << planar << "\n";
+      tester.n_fail++;
+    }
+  }
+  std::cerr << "Kuratowski: non-planar random graphs: " << n_nonplanar
+            << " / 60\n";
+  // Cubic non-planar graphs contain a subdivision of K_{3,3} but none of
+  // K_5 (all branch vertices of K_5 have degree 4).
+  std::vector<std::pair<std::string, Tgr>> l_cubic{
+      {"Petersen", petersen_graph()},
+      {"Heawood", heawood_graph()},
+      {"Wagner V8", wagner_graph()}};
+  for (size_t k = 3; k <= 7; k++)
+    l_cubic.push_back(
+        {"Moebius ladder M" + std::to_string(2 * k), mobius_ladder(k)});
+  for (auto &[name, G] : l_cubic) {
+    tester.check_topo(G, K33, 1, "topological K33 in " + name);
+    tester.check_topo(G, K5, 0, "topological K5 in " + name);
+  }
+  end_section("Kuratowski and Wagner");
+  // (2) Wagner (1937): the graphs without K_5 minor are the clique-sums
+  // along cliques of size <= 3 of planar graphs and of V_8. Hall (1943):
+  // the graphs without K_{3,3} minor are the clique-sums along cliques of
+  // size <= 2 of planar graphs and of K_5. In both cases, a clique-sum G of
+  // G_1 and G_2 along a clique S contains H as a minor only if G_1 or G_2
+  // does: the branch sets avoiding S are all on the same side since H - S'
+  // is connected for |S'| <= |S|, and the parts on the other side can be
+  // replaced by the edges of S. A non-planar graph without K_5 minor has a
+  // K_{3,3} minor, and conversely.
+  tester.check(wagner_graph(), K5, false, 0, "K5 in V8");
+  for (size_t iter = 0; iter < 6; iter++) {
+    std::string what = " clique-sum " + std::to_string(iter);
+    Tgr G5 = random_k5_minor_free(1 + iter % 3, 1 + iter % 2, 3, rng);
+    tester.check(G5, K5, false, 0, "K5 in K5-minor-free" + what);
+    tester.check(G5, K33, false, 1, "K33 in K5-minor-free" + what);
+    Tgr G33 = random_k33_minor_free(1 + iter % 2, 1, 3, rng);
+    tester.check(G33, K33, false, 0, "K33 in K33-minor-free" + what);
+    tester.check(G33, K5, false, 1, "K5 in K33-minor-free" + what);
+  }
+  end_section("clique-sums");
+  // (3) The Hadwiger number of K_{a,b} with a <= b is a + 1. A K_{a+1}
+  // model: a - 1 edges a_i b_i, and the vertices a_a and b_a. Upper bound:
+  // a branch set with at least 2 vertices contains a vertex of each side,
+  // and two branch sets {x}, {y} with x, y on the same side are not
+  // adjacent. So there are at most a - s_A branch sets of size >= 2 (s_A
+  // the number of singletons in the side of size a) and s_A + s_B <= 2.
+  for (size_t a = 1; a <= 5; a++)
+    for (size_t b = a; b <= a + 3; b++) {
+      Tgr G = complete_bipartite_graph(a, b);
+      std::string what =
+          "in K_{" + std::to_string(a) + "," + std::to_string(b) + "}";
+      tester.check(G, complete_graph(a + 1), false, 1,
+                   "K" + std::to_string(a + 1) + " " + what);
+      tester.check(G, complete_graph(a + 2), false, 0,
+                   "K" + std::to_string(a + 2) + " " + what);
+    }
+  end_section("Hadwiger numbers of K_{a,b}");
+  // (4) Hadwiger's conjecture holds for t <= 6: a graph of chromatic
+  // number >= t has a K_t minor (Wagner 1937 for t = 5, Robertson, Seymour
+  // and Thomas 1993 for t = 6). Hajos' conjecture holds for t <= 4 (Dirac
+  // 1952): chromatic number >= 4 implies a topological K_4. It fails for
+  // t >= 7 (Catlin 1979): C_5[K_3] has chromatic number 8 (15 vertices,
+  // independence number 2) but no topological minor K_8.
+  // The Mycielski graphs M_t are triangle-free of chromatic number t, and
+  // the Kneser graph K(n, k) has chromatic number n - 2k + 2 (Lovasz).
+  tester.check(mycielski_graph(4), complete_graph(4), false, 1, "K4 in M4");
+  tester.check_topo(mycielski_graph(4), complete_graph(4), 1,
+                    "topological K4 in Groetzsch graph M4");
+  tester.check(mycielski_graph(5), complete_graph(5), false, 1, "K5 in M5");
+  tester.check(mycielski_graph(6), complete_graph(6), false, 1, "K6 in M6");
+  tester.check(kneser_graph(7, 2), complete_graph(5), false, 1,
+               "K5 in Kneser K(7,2)");
+  tester.check(kneser_graph(8, 2), complete_graph(6), false, 1,
+               "K6 in Kneser K(8,2)");
+  tester.check(kneser_graph(9, 3), complete_graph(5), false, 1,
+               "K5 in Kneser K(9,3)");
+  Tgr Catlin = lexicographic_product(cycle_graph(5), complete_graph(3));
+  tester.check(Catlin, complete_graph(6), false, 1, "K6 in Catlin graph");
+  tester.check_topo(Catlin, complete_graph(8), 0,
+                    "topological K8 in Catlin graph");
+  end_section("Hadwiger and Hajos");
+  // (5) Apex graphs. If G is planar and A is a set of k apices, then G + A
+  // has no K_{5+k} minor (removing the at most k branch sets meeting A
+  // leaves a K_5 model in G). It has a K_{4+k} minor if the treewidth of
+  // G is at least 3 (the graphs of treewidth <= 2 are the graphs without
+  // K_4 minor), e.g. for G containing the 3x3 grid. The apex graphs are
+  // linklessly embeddable, so they contain no graph of the Petersen family
+  // (Robertson, Seymour and Thomas 1995), among them K_6 and K_{3,3,1}.
+  for (size_t k = 1; k <= 2; k++) {
+    Tgr G = relabel(add_apices(triangulated_grid(3, 3, rng), k), rng);
+    std::string what = " in " + std::to_string(k) + "-apex grid 3x3";
+    tester.check(G, complete_graph(4 + k), false, 1,
+                 "K" + std::to_string(4 + k) + what);
+    tester.check(G, complete_graph(5 + k), false, 0,
+                 "K" + std::to_string(5 + k) + what);
+  }
+  tester.check(add_apices(triangulated_grid(3, 3, rng), 1),
+               complete_multipartite_graph({3, 3, 1}), false, 0,
+               "K_{3,3,1} in apex grid 3x3");
+  end_section("apex graphs");
+  // (6) Graphs on the torus [GT, Chapter 4]. The genus is minor monotone,
+  // and genus(K_n) = ceil((n-3)(n-4)/12) (Ringel and Youngs), genus(K_{m,n})
+  // = ceil((m-2)(n-2)/4) (Ringel). So K_8, K_{3,7} and K_{4,5}, of genus 2,
+  // are not minors of the toroidal grids C_a x C_b, nor of the
+  // triangulations of the torus. The toroidal grids are not planar for a,
+  // b >= 3, so they have a K_5 or K_{3,3} minor.
+  for (size_t a = 3; a <= 4; a++) {
+    Tgr G = toroidal_grid(3, a);
+    std::string what = " in toroidal grid 3x" + std::to_string(a);
+    tester.check(G, complete_graph(8), false, 0, "K8" + what);
+    tester.check(G, complete_bipartite_graph(3, 7), false, 0, "K37" + what);
+    bool m5 = tester.check(G, K5, false, -1, "K5" + what);
+    bool m33 = tester.check(G, K33, false, -1, "K33" + what);
+    if (!m5 && !m33) {
+      std::cerr << "FAIL: no K5 nor K33 minor" << what << "\n";
+      tester.n_fail++;
+    }
+  }
+  tester.check(toroidal_grid(3, 3), complete_bipartite_graph(4, 5), false, 0,
+               "K45 in toroidal grid 3x3");
+  end_section("torus");
+  // (7) Outerplanar graphs (Chartrand and Harary 1967): G is outerplanar
+  // iff it has no K_4 and no K_{2,3} minor. Adding an edge to a maximal
+  // outerplanar graph gives a graph that is not outerplanar.
+  Tgr K4 = complete_graph(4), K23 = complete_bipartite_graph(2, 3);
+  for (size_t n = 6; n <= 14; n++) {
+    Tgr G = random_maximal_outerplanar(n, rng);
+    std::string what = " in maximal outerplanar " + std::to_string(n);
+    tester.check(G, K4, false, 0, "K4" + what);
+    tester.check(G, K23, false, 0, "K23" + what);
+    Tedges l_edge = get_edges(G);
+    std::pair<size_t, size_t> e_new;
+    do {
+      size_t u = rng() % n, v = rng() % n;
+      e_new = {std::min(u, v), std::max(u, v)};
+    } while (e_new.first == e_new.second ||
+             std::count(l_edge.begin(), l_edge.end(), e_new) > 0);
+    l_edge.push_back(e_new);
+    Tgr G2 = from_edges(n, l_edge);
+    bool m4 = tester.check(G2, K4, false, -1, "K4" + what + " plus an edge");
+    bool m23 =
+        tester.check(G2, K23, false, -1, "K23" + what + " plus an edge");
+    if (!m4 && !m23) {
+      std::cerr << "FAIL: no K4 nor K23 minor" << what << " plus an edge\n";
+      tester.n_fail++;
+    }
+  }
+  end_section("outerplanar");
+  // (8) Grids [CFK, Chapter 7], [D, Chapter 2]: the k x k grid has
+  // treewidth k, so it is a minor (or a topological minor) of the m x m
+  // grid iff k <= m. The positive cases are subgraphs, but they are not
+  // easy for the search: the 4x4 grid in the 5x5 grid, and the topological
+  // 3x3 grid in the 5x5 grid are in the benchmark.
+  for (size_t k = 2; k <= 5; k++)
+    for (size_t m = 2; m <= 5; m++) {
+      if (k <= m && m == 5 && k >= 3)
+        continue;
+      std::string what =
+          "grid " + std::to_string(k) + " in grid " + std::to_string(m);
+      tester.check(grid_graph(m, m), grid_graph(k, k), false, k <= m, what);
+      tester.check_topo(grid_graph(m, m), grid_graph(k, k), k <= m, what);
+    }
+  end_section("grids");
+  // (9) The topological minor relation is not a well-quasi-order: the
+  // doubled cycles D_n (C_n with every edge replaced by two paths of length
+  // 2) form an antichain. D_n is a minor of D_m iff n <= m. It is a
+  // topological minor iff n = m: the n branch vertices of degree 4 are
+  // vertices of degree 4 of D_m and cut its cycle into n arcs. Each of the
+  // 2n paths lies in one arc, an arc carries at most 2 paths, and at most 1
+  // if it contains a vertex of degree 4 that is not a branch vertex, which
+  // happens for n < m.
+  for (size_t n = 3; n <= 5; n++)
+    for (size_t m = 3; m <= 5; m++) {
+      std::string what =
+          "doubled cycle " + std::to_string(n) + " in " + std::to_string(m);
+      tester.check(doubled_cycle(m), doubled_cycle(n), false, n <= m, what);
+      tester.check_topo(doubled_cycle(m), doubled_cycle(n), n == m, what);
+    }
+  end_section("doubled cycles");
+  // (10) Families of minor-minimal excluded minors:
+  //   * treewidth <= 3: K_5, the octahedron K_{2,2,2}, the pentagonal prism
+  //     and V_8 (Arnborg, Proskurowski and Corneil 1990; Satyanarayana and
+  //     Tung 1990);
+  //   * outerplanar: K_4 and K_{2,3};
+  //   * planar: K_5 and K_{3,3};
+  //   * pathwidth <= 1 (the forests of caterpillars): K_3 and the
+  //     subdivision of K_{1,3}.
+  test_families(tester, {K5, complete_multipartite_graph({2, 2, 2}),
+                         prism_graph(5), wagner_graph()});
+  test_families(tester, {K4, K23});
+  test_families(tester, {K5, K33});
+  test_families(tester, {complete_graph(3), subdivided_star(3)});
+  end_section("excluded minor families");
+}
+
 int main(int argc, char *argv[]) {
   try {
     if (argc < 2) {
       std::cerr << "GRAPH_TestMinorCorrectness examples\n";
       std::cerr << "GRAPH_TestMinorCorrectness random [seed] [n_test]\n";
       std::cerr << "GRAPH_TestMinorCorrectness families [File1] ... [FileN]\n";
+      std::cerr << "GRAPH_TestMinorCorrectness literature\n";
       return -1;
     }
     std::string mode = argv[1];
@@ -512,6 +686,8 @@ int main(int argc, char *argv[]) {
       for (int i = 2; i < argc; i++)
         l_graph.push_back(GRAPH_ReadFile<Tgr>(argv[i]));
       test_families(tester, l_graph);
+    } else if (mode == "literature") {
+      test_literature(tester);
     } else {
       std::cerr << "Unknown mode " << mode << "\n";
       return -1;
