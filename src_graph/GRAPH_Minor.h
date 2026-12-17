@@ -64,6 +64,12 @@
 //   * growth by degree: B_h needs deg_H(h) distinct neighbors. If the fixed
 //     part of B_h has fewer possible neighbors, B_h has to grow, and if only
 //     one neighbor can be in B_h, it is in B_h;
+//   * sizes: B_h has at least deg_H(h) edges leaving it, and a connected
+//     set of s vertices has at most (sum of the s largest degrees of G)
+//     - 2 (s - 1) such edges, which gives a minimal size of B_h. Since the
+//     branch sets are disjoint, this bounds |B_h| from above, and if the
+//     fixed part of B_h reaches the bound, B_h is closed (e.g. for K_8 in
+//     a 6-regular graph on 16 vertices every branch set is an edge);
 //   * if all vertices are used, an edge budget: the edges inside the branch
 //     sets (at least |B_h| - 1 plus the cycle rank of the fixed part) and
 //     the edges between fixed branch sets that do not realize a new edge of
@@ -666,7 +672,30 @@ struct MinorCSP {
         cut(_G.n), it_pos(_G.n), parent(_G.n), is_root(_G.n, 0),
         is_target(_G.n, 0), uf(_G.n) {
     n_edge = G.nb_edge();
+    // Minimal sizes of the branch sets: B_h has an edge to each of the
+    // deg_H(h) branch sets of the neighbors of h, and a connected set of s
+    // vertices has at most (sum of its degrees) - 2 (s - 1) edges leaving
+    // it, which is bounded with the s largest degrees of G.
+    std::vector<size_t> l_deg;
+    for (auto &l : G.adj)
+      l_deg.push_back(l.size());
+    std::sort(l_deg.rbegin(), l_deg.rend());
+    min_size.assign(k, n + 1);
+    for (size_t h = 0; h < k; h++) {
+      size_t deg_h = T.H.adj[h].size();
+      size_t sum = 0;
+      for (size_t s = 1; s <= n; s++) {
+        sum += l_deg[s - 1];
+        if (sum >= deg_h + 2 * (s - 1)) {
+          min_size[h] = s;
+          break;
+        }
+      }
+    }
+    count_size.resize(k);
   }
+  std::vector<size_t> min_size;
+  std::vector<size_t> count_size;
 
   static Tmask bit(size_t h) { return Tmask(1) << h; }
   static bool is_single(Tmask m) { return m != 0 && (m & (m - 1)) == 0; }
@@ -955,6 +984,39 @@ struct MinorCSP {
         if (n_front == 1) {
           D[front] = b;
           changed = true;
+        }
+      }
+      // Sizes. Let F_h be the fixed part of B_h and lb_h = max(min_size[h],
+      // |F_h|) <= |B_h|. The branch sets are disjoint in the n_avail
+      // vertices that can be used, so |B_h| <= ub_h = n_avail - sum of the
+      // lb_h' for h' != h. If |F_h| = ub_h, then B_h = F_h: the label h is
+      // removed from the other vertices.
+      {
+        std::fill(count_size.begin(), count_size.end(), 0);
+        size_t n_avail = 0;
+        for (size_t v = 0; v < n; v++) {
+          Tmask dv = D[v];
+          if (dv == MASK_UNUSED)
+            continue;
+          n_avail++;
+          if ((dv & MASK_UNUSED) == 0 && is_single(dv))
+            count_size[std::countr_zero(dv)]++;
+        }
+        size_t sum_lb = 0;
+        for (size_t h = 0; h < k; h++)
+          sum_lb += std::max(min_size[h], count_size[h]);
+        if (sum_lb > n_avail)
+          return false;
+        for (size_t h = 0; h < k; h++) {
+          size_t lb_h = std::max(min_size[h], count_size[h]);
+          size_t ub_h = n_avail - (sum_lb - lb_h);
+          if (count_size[h] < ub_h)
+            continue;
+          Tmask b = bit(h);
+          for (size_t v = 0; v < n; v++)
+            if ((D[v] & b) && D[v] != b)
+              if (!remove_label(D, v, b, changed))
+                return false;
         }
       }
       // Symmetry breaking for twins: min(B_a) < min(B_b)
