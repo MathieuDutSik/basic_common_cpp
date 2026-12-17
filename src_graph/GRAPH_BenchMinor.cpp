@@ -10,6 +10,9 @@
 //     name nG mG nH mH type result expected time status
 //   with status OK, or WRONG if the result contradicts the expected answer.
 //   A model found is always checked (status BADMODEL if incorrect).
+//   With a last argument --no-shortcuts, the shortcuts before the constraint
+//   search (subgraph search, rejections by outerplanarity and apex number)
+//   are disabled, which measures the constraint search itself.
 //
 // The levels are "quick" (well below 1s), "medium" (up to about 30s) and
 // "hard" (more than 30s, or unknown, at the time of writing). The search has
@@ -220,8 +223,12 @@ int main(int argc, char *argv[]) {
   try {
     if (argc < 2) {
       std::cerr << "GRAPH_BenchMinor list\n";
-      std::cerr << "GRAPH_BenchMinor run [name]\n";
+      std::cerr << "GRAPH_BenchMinor run [name] [--no-shortcuts]\n";
       return -1;
+    }
+    if (std::string(argv[argc - 1]) == "--no-shortcuts") {
+      graph_minor::minor_shortcuts = false;
+      argc--;
     }
     std::string mode = argv[1];
     std::vector<BenchInstance> l_inst = get_instances();
@@ -232,7 +239,7 @@ int main(int argc, char *argv[]) {
       return 0;
     }
     if (mode != "run" || argc != 3) {
-      std::cerr << "GRAPH_BenchMinor run [name]\n";
+      std::cerr << "GRAPH_BenchMinor run [name] [--no-shortcuts]\n";
       return -1;
     }
     std::string name = argv[2];

@@ -32,6 +32,11 @@
 //   of doubled cycles for topological minors, and the excluded minors of
 //   treewidth 3, of outerplanarity and of pathwidth 1.
 //
+// With the last argument --no-shortcuts, the shortcuts of GRAPH_Minor.h
+// before the constraint search (subgraph search, rejections by
+// outerplanarity and by apex number) are disabled, so that the constraint
+// search itself is tested.
+//
 // Every model returned is checked. The program exits with a non-zero
 // status if any test fails.
 
@@ -667,7 +672,13 @@ int main(int argc, char *argv[]) {
       std::cerr << "GRAPH_TestMinorCorrectness random [seed] [n_test]\n";
       std::cerr << "GRAPH_TestMinorCorrectness families [File1] ... [FileN]\n";
       std::cerr << "GRAPH_TestMinorCorrectness literature\n";
+      std::cerr << "with an optional last argument --no-shortcuts\n";
       return -1;
+    }
+    if (std::string(argv[argc - 1]) == "--no-shortcuts") {
+      graph_minor::minor_shortcuts = false;
+      argc--;
+      std::cerr << "The shortcuts before the constraint search are disabled\n";
     }
     std::string mode = argv[1];
     Tester tester;

@@ -28,7 +28,23 @@
 //     least |V(G)| - |V(H)| edges, so |E(G)| - |V(G)| + |V(H)| >= |E(H)|;
 //   * a lower bound on the treewidth of H larger than an upper bound on the
 //     treewidth of G;
-//   * H non-planar and G planar.
+//   * H non-planar and G planar;
+//   * H not outerplanar and G outerplanar (G plus a universal vertex is
+//     planar);
+//   * the apex number (the minimum size of a set S with G - S planar) of H
+//     larger than the one of G, the latter tested for |S| <= 2 only (e.g. a
+//     planar graph plus one vertex has no minor K_6 or Petersen graph).
+//
+// (2b) Shortcuts before the search:
+//   * H as a subgraph of G, searched with a small node budget (a subgraph
+//     is a minor and a topological minor, e.g. a grid in a larger grid);
+//   * decomposition along a separator S of G of size s = 2 or 3 when H is
+//     (s+1)-connected: then H is a minor of G only if it is a minor of the
+//     torso G[C + S] + clique(S) of a component C of G - S, and this is
+//     exact for s = 2 (e.g. clique-sums of planar graphs and V_8 have no
+//     K_5 minor, Wagner).
+//   The rejections by outerplanarity and apex number and the shortcuts can
+//   be disabled with graph_minor::minor_shortcuts = false (for the tests).
 //
 // (3) A constraint search. Each vertex v of G has a domain D(v) of possible
 //   labels: one of the vertices of H or "unused". If G and H are connected,
@@ -192,6 +208,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <optional>
@@ -214,6 +231,11 @@ using Tmask = uint64_t;
 static constexpr size_t MINOR_UNUSED = std::numeric_limits<size_t>::max();
 static constexpr Tmask MASK_UNUSED = Tmask(1) << 63;
 static constexpr size_t MAX_MINOR_VERT = 63;
+// If false, the shortcuts before the constraint search (the search for H as
+// a subgraph of G, the rejections by outerplanarity and by apex number) are
+// skipped. This is used by the tests, so that the constraint search is also
+// exercised on the instances that the shortcuts settle.
+inline bool minor_shortcuts = true;
 
 // A simple undirected graph: sorted adjacency lists, no loops, no multiple
 // edges.
@@ -377,6 +399,64 @@ inline bool is_planar(SimpleGraph const &G) {
   return boost::boyer_myrvold_planarity_test(g);
 }
 
+// G is outerplanar if and only if G plus a vertex adjacent to all the
+// vertices is planar.
+inline bool is_outerplanar(SimpleGraph const &G) {
+  SimpleGraph G2{G.n + 1, G.adj};
+  G2.adj.push_back({});
+  for (size_t v = 0; v < G.n; v++) {
+    G2.adj[v].push_back(G.n);
+    G2.adj[G.n].push_back(v);
+  }
+  return is_planar(G2);
+}
+
+// Whether G - S is planar for some set S of exactly j vertices (j <= 2).
+inline bool is_planar_minus(SimpleGraph const &G, size_t j) {
+  size_t n = G.n;
+  if (n <= j + 4)
+    return true;
+  std::vector<size_t> l_vert;
+  size_t m = G.nb_edge();
+  auto is_adj = [&](size_t x, size_t y) -> bool {
+    return std::binary_search(G.adj[x].begin(), G.adj[x].end(), y);
+  };
+  auto test = [&](size_t a, size_t b) -> bool {
+    // Euler: a planar graph on p >= 3 vertices has at most 3p - 6 edges.
+    size_t m_rem = m - G.adj[a].size();
+    if (b != MINOR_UNUSED)
+      m_rem = m_rem - G.adj[b].size() + (is_adj(a, b) ? 1 : 0);
+    if (m_rem + 6 > 3 * (n - j))
+      return false;
+    l_vert.clear();
+    for (size_t v = 0; v < n; v++)
+      if (v != a && v != b)
+        l_vert.push_back(v);
+    return is_planar(induced_subgraph(G, l_vert));
+  };
+  if (j == 0)
+    return is_planar(G);
+  for (size_t a = 0; a < n; a++) {
+    if (j == 1) {
+      if (test(a, MINOR_UNUSED))
+        return true;
+      continue;
+    }
+    for (size_t b = a + 1; b < n; b++)
+      if (test(a, b))
+        return true;
+  }
+  return false;
+}
+
+// The apex number of G, capped at 3.
+inline size_t apex_number(SimpleGraph const &G) {
+  for (size_t j = 0; j <= 2; j++)
+    if (is_planar_minus(G, j))
+      return j;
+  return 3;
+}
+
 // Upper bound on the treewidth by the greedy min-fill elimination ordering.
 inline size_t treewidth_upper_bound(SimpleGraph const &G) {
   size_t n = G.n;
@@ -465,7 +545,13 @@ struct MinorTarget {
   bool connected;
   bool two_connected;
   bool planar;
+  bool outerplanar;
   size_t tw_lower;
+  // The apex number of H (the minimum size of a set R with H - R planar),
+  // computed when needed, with the values 0, 1, 2 or 3 meaning >= 3.
+  mutable size_t apex_number = MINOR_UNUSED;
+  // The vertex connectivity of H capped at 4, computed when needed.
+  mutable size_t connectivity = MINOR_UNUSED;
   std::vector<Tmask> adj_mask;
   // For induced minors: there must be no edge of G between B_h and B_h' if
   // h' is in non_adj_mask[h].
@@ -495,6 +581,7 @@ inline MinorTarget build_target(SimpleGraph const &H, bool induced) {
   T.connected = is_connected(H);
   T.two_connected = is_two_connected(H);
   T.planar = is_planar(H);
+  T.outerplanar = T.planar && is_outerplanar(H);
   T.tw_lower = treewidth_lower_bound(H);
   T.adj_mask = std::vector<Tmask>(k, 0);
   for (size_t h = 0; h < k; h++)
@@ -1217,6 +1304,225 @@ struct MinorCSP {
   }
 };
 
+// Search for H as a subgraph of G: an injective map phi from V(H) to V(G)
+// such that phi(h) phi(h') is an edge of G for every edge h h' of H. This
+// gives a minor model (and a topological one) with branch sets of size 1.
+// It is a cheap first try, since H is often a subgraph of G when it is a
+// minor (e.g. a grid in a larger grid, for which the search by branch sets
+// is slow). The search is stopped after node_budget nodes, and the result
+// is then nothing, as when there is no such map.
+// The vertices of H are mapped in a breadth first order, so that the
+// candidates for phi(h) are the neighbors of phi(p) for p an already mapped
+// neighbor of h.
+inline std::optional<std::vector<size_t>>
+find_subgraph(SimpleGraph const &G, MinorTarget const &T, size_t node_budget) {
+  size_t n = G.n, k = T.k;
+  SimpleGraph const &H = T.H;
+  std::vector<size_t> order;
+  std::vector<size_t> anchor(k, MINOR_UNUSED);
+  std::vector<uint8_t> seen(k, 0);
+  while (order.size() < k) {
+    size_t start = MINOR_UNUSED;
+    for (size_t h = 0; h < k; h++)
+      if (!seen[h] &&
+          (start == MINOR_UNUSED || H.adj[h].size() > H.adj[start].size()))
+        start = h;
+    seen[start] = 1;
+    size_t pos = order.size();
+    order.push_back(start);
+    // Among the neighbors of the mapped vertices, the next one is the one
+    // with the most mapped neighbors, then the largest degree.
+    while (true) {
+      size_t best = MINOR_UNUSED, best_nb = 0;
+      for (size_t i = pos; i < order.size(); i++)
+        for (auto &h : H.adj[order[i]]) {
+          if (seen[h])
+            continue;
+          size_t nb = 0;
+          for (auto &u : H.adj[h])
+            if (seen[u])
+              nb++;
+          if (best == MINOR_UNUSED || nb > best_nb ||
+              (nb == best_nb && H.adj[h].size() > H.adj[best].size())) {
+            best = h;
+            best_nb = nb;
+          }
+        }
+      if (best == MINOR_UNUSED)
+        break;
+      for (auto &u : H.adj[best])
+        if (seen[u]) {
+          anchor[best] = u;
+          break;
+        }
+      seen[best] = 1;
+      order.push_back(best);
+    }
+  }
+  std::vector<size_t> phi(k, MINOR_UNUSED);
+  std::vector<uint8_t> used(n, 0);
+  size_t n_node = 0;
+  auto is_adj = [&](size_t x, size_t y) -> bool {
+    return std::binary_search(G.adj[x].begin(), G.adj[x].end(), y);
+  };
+  auto compatible = [&](size_t h, size_t v) -> bool {
+    if (used[v] || G.adj[v].size() < H.adj[h].size())
+      return false;
+    for (auto &u : H.adj[h])
+      if (phi[u] != MINOR_UNUSED && !is_adj(phi[u], v))
+        return false;
+    return true;
+  };
+  // Returns 1 if found, 0 if not, 2 if the budget is exhausted.
+  std::function<int(size_t)> rec = [&](size_t pos) -> int {
+    if (pos == k)
+      return 1;
+    if (++n_node > node_budget)
+      return 2;
+    size_t h = order[pos];
+    auto try_vertex = [&](size_t v) -> int {
+      if (!compatible(h, v))
+        return 0;
+      phi[h] = v;
+      used[v] = 1;
+      int ret = rec(pos + 1);
+      if (ret != 0)
+        return ret;
+      phi[h] = MINOR_UNUSED;
+      used[v] = 0;
+      return 0;
+    };
+    if (anchor[h] == MINOR_UNUSED) {
+      for (size_t v = 0; v < n; v++) {
+        int ret = try_vertex(v);
+        if (ret != 0)
+          return ret;
+      }
+    } else {
+      for (auto &v : G.adj[phi[anchor[h]]]) {
+        int ret = try_vertex(v);
+        if (ret != 0)
+          return ret;
+      }
+    }
+    return 0;
+  };
+  if (rec(0) != 1)
+    return {};
+  std::vector<size_t> lab(n, MINOR_UNUSED);
+  for (size_t h = 0; h < k; h++)
+    lab[phi[h]] = h;
+  return lab;
+}
+
+// Whether lab is a minor model of H in G (on the simple graphs).
+inline bool is_model_simple(SimpleGraph const &G, MinorTarget const &T,
+                            std::vector<size_t> const &lab) {
+  size_t n = G.n, k = T.k;
+  std::vector<size_t> first(k, MINOR_UNUSED), count(k, 0);
+  std::vector<Tmask> realized(k, 0);
+  for (size_t v = 0; v < n; v++) {
+    size_t h = lab[v];
+    if (h == MINOR_UNUSED)
+      continue;
+    if (first[h] == MINOR_UNUSED)
+      first[h] = v;
+    count[h]++;
+    for (auto &u : G.adj[v])
+      if (lab[u] != MINOR_UNUSED && lab[u] != h)
+        realized[h] |= Tmask(1) << lab[u];
+  }
+  std::vector<uint8_t> seen(n, 0);
+  for (size_t h = 0; h < k; h++) {
+    if (first[h] == MINOR_UNUSED || (T.adj_mask[h] & ~realized[h]) != 0)
+      return false;
+    std::vector<size_t> queue{first[h]};
+    seen[first[h]] = 1;
+    for (size_t pos = 0; pos < queue.size(); pos++)
+      for (auto &u : G.adj[queue[pos]])
+        if (!seen[u] && lab[u] == h) {
+          seen[u] = 1;
+          queue.push_back(u);
+        }
+    if (queue.size() != count[h])
+      return false;
+  }
+  return true;
+}
+
+// The connected components of G - S, as lists of vertices.
+inline std::vector<std::vector<size_t>>
+components_without(SimpleGraph const &G, std::vector<size_t> const &S) {
+  std::vector<uint8_t> seen(G.n, 0);
+  for (auto &x : S)
+    seen[x] = 1;
+  std::vector<std::vector<size_t>> l_comp;
+  for (size_t s = 0; s < G.n; s++) {
+    if (seen[s])
+      continue;
+    std::vector<size_t> comp{s};
+    seen[s] = 1;
+    for (size_t pos = 0; pos < comp.size(); pos++)
+      for (auto &u : G.adj[comp[pos]])
+        if (!seen[u]) {
+          seen[u] = 1;
+          comp.push_back(u);
+        }
+    l_comp.push_back(comp);
+  }
+  return l_comp;
+}
+
+// Calls f on every subset of {0, ..., n-1} of size s (s <= 3), as a sorted
+// vector, until f returns true.
+template <typename F> void for_each_subset(size_t n, size_t s, F f) {
+  std::vector<size_t> S(s);
+  if (s == 0) {
+    f(S);
+    return;
+  }
+  for (size_t a = 0; a < n; a++) {
+    S[0] = a;
+    if (s == 1) {
+      if (f(S))
+        return;
+      continue;
+    }
+    for (size_t b = a + 1; b < n; b++) {
+      S[1] = b;
+      if (s == 2) {
+        if (f(S))
+          return;
+        continue;
+      }
+      for (size_t c = b + 1; c < n; c++) {
+        S[2] = c;
+        if (f(S))
+          return;
+      }
+    }
+  }
+}
+
+// The vertex connectivity of H, capped at cap <= 4: the largest c <= cap
+// such that H has at least c + 1 vertices and H - R is connected for every
+// set R of fewer than c vertices.
+inline size_t vertex_connectivity_capped(SimpleGraph const &H, size_t cap) {
+  for (size_t c = 1; c <= cap; c++) {
+    if (H.n < c + 1)
+      return c - 1;
+    bool ok = true;
+    for_each_subset(H.n, c - 1, [&](std::vector<size_t> const &R) -> bool {
+      if (components_without(H, R).size() > 1)
+        ok = false;
+      return !ok;
+    });
+    if (!ok)
+      return c - 1;
+  }
+  return cap;
+}
+
 // Reduction of G according to the minimum degree of H.
 // The returned graph is on the vertices l_keep of G, and the contracted
 // vertices are given as (v, a, b): v of degree 2 with neighbors a, b.
@@ -1284,6 +1590,126 @@ inline ReductionResult reduce_graph(SimpleGraph const &G, size_t min_deg_H,
       res.G_red.adj[i].push_back(map[u]);
   res.l_contr = l_contr;
   return res;
+}
+
+inline std::optional<std::vector<size_t>>
+find_model_rec(SimpleGraph const &G, MinorTarget const &T, MinorStats &stats,
+               std::ostream &os);
+
+// Decomposition along a small separator. Let S be a set of s vertices of G
+// such that G - S is disconnected, and let H be (s+1)-connected. In a model
+// of H, at most s branch sets meet S, and removing their vertices from H
+// leaves a connected graph. So the other branch sets are all in one
+// component C of G - S, and H is a minor of the torso of C: the graph
+// G[C + S] plus all the edges between the vertices of S. Indeed every part
+// of a branch set inside C + S contains a vertex of S, and the edges of H
+// between branch sets meeting S are realized by the clique on S.
+// So if H is a minor of no torso, it is not a minor of G. Conversely, if
+// s <= 2, S is a minimal separator (G has no smaller one, see below), and
+// contracting another component C' of G - S, all of whose vertices are
+// adjacent to S, into a vertex of S realizes the clique on S. So the
+// decomposition is exact. For s = 3 the model in the torso is checked in G,
+// also after adding C' to the branch set of a vertex of S. If this fails,
+// nothing is concluded.
+// The separators of size s are searched for s = 2, 3 and s + 1 at most the
+// connectivity of H. Since G is 2-connected here (H is then 2-connected and
+// G is a block), and the search is done in increasing s, the separator
+// found is minimal, and each component of G - S is adjacent to all of S.
+// Among the separators of the smallest size, the most balanced is chosen.
+// The search costs O(n^s) traversals of G, so it is limited to moderate n.
+// Returns nothing if no decision is reached, and else the answer.
+inline std::optional<std::optional<std::vector<size_t>>>
+split_separator(SimpleGraph const &G, MinorTarget const &T, MinorStats &stats,
+                std::ostream &os) {
+  size_t n = G.n, k = T.k;
+  if (T.connectivity == MINOR_UNUSED)
+    T.connectivity = vertex_connectivity_capped(T.H, 4);
+  for (size_t s = 2; s <= 3 && s + 1 <= T.connectivity; s++) {
+    if ((s == 2 && n > 300) || (s == 3 && n > 80))
+      break;
+    std::vector<size_t> best_S;
+    size_t best_score = 0;
+    for_each_subset(n, s, [&](std::vector<size_t> const &S) -> bool {
+      std::vector<std::vector<size_t>> l_comp = components_without(G, S);
+      if (l_comp.size() < 2)
+        return false;
+      size_t largest = 0;
+      for (auto &comp : l_comp)
+        largest = std::max(largest, comp.size());
+      size_t score = n - s - largest;
+      if (score > best_score) {
+        best_score = score;
+        best_S = S;
+      }
+      return 3 * score >= n - s; // balanced enough
+    });
+    if (best_S.empty())
+      continue;
+    std::vector<size_t> const &S = best_S;
+    std::vector<std::vector<size_t>> l_comp = components_without(G, S);
+    std::sort(l_comp.begin(), l_comp.end(),
+              [](std::vector<size_t> const &x, std::vector<size_t> const &y) {
+                return x.size() > y.size();
+              });
+#ifdef DEBUG_GRAPH_MINOR
+    os << "MINOR: separator of size " << s << " in n=" << n << " into "
+       << l_comp.size() << " components\n";
+#endif
+    bool undecided = false;
+    for (size_t ic = 0; ic < l_comp.size(); ic++) {
+      std::vector<size_t> const &C = l_comp[ic];
+      if (C.size() + s < k)
+        continue;
+      std::vector<size_t> l_vert = C;
+      l_vert.insert(l_vert.end(), S.begin(), S.end());
+      SimpleGraph G_t = induced_subgraph(G, l_vert);
+      size_t n_t = l_vert.size();
+      for (size_t i = n_t - s; i < n_t; i++)
+        for (size_t j = n_t - s; j < n_t; j++)
+          if (i != j && !std::binary_search(G_t.adj[i].begin(),
+                                            G_t.adj[i].end(), j)) {
+            G_t.adj[i].push_back(j);
+            std::sort(G_t.adj[i].begin(), G_t.adj[i].end());
+          }
+      std::optional<std::vector<size_t>> opt =
+          find_model_rec(G_t, T, stats, os);
+      if (!opt)
+        continue;
+      std::vector<size_t> lab(n, MINOR_UNUSED);
+      for (size_t i = 0; i < n_t; i++)
+        lab[l_vert[i]] = (*opt)[i];
+      if (is_model_simple(G, T, lab))
+        return lab;
+      // The edges of the clique on S are realized through another
+      // component, added to the branch set of a vertex of S.
+      for (size_t jc = 0; jc < l_comp.size(); jc++) {
+        if (jc == ic)
+          continue;
+        for (auto &x : S) {
+          if (lab[x] == MINOR_UNUSED)
+            continue;
+          std::vector<size_t> lab2 = lab;
+          for (auto &v : l_comp[jc])
+            lab2[v] = lab[x];
+          if (is_model_simple(G, T, lab2))
+            return lab2;
+        }
+      }
+#ifdef DEBUG_GRAPH_MINOR
+      if (s <= 2) {
+        std::cerr << "MINOR: the lift through a 2-separator failed\n";
+        throw TerminalException{1};
+      }
+#endif
+      undecided = true;
+      break;
+    }
+    if (undecided)
+      return {};
+    // No torso contains H.
+    return std::optional<std::vector<size_t>>();
+  }
+  return {};
 }
 
 inline std::optional<std::vector<size_t>>
@@ -1373,6 +1799,48 @@ find_model_rec(SimpleGraph const &G, MinorTarget const &T, MinorStats &stats,
     os << "MINOR: rejection by planarity\n";
 #endif
     return {};
+  }
+  if (minor_shortcuts && !T.outerplanar && is_outerplanar(G)) {
+#ifdef DEBUG_GRAPH_MINOR
+    os << "MINOR: rejection by outerplanarity\n";
+#endif
+    return {};
+  }
+  // H as a subgraph of G, with a small budget. Not for induced minors (the
+  // subgraph need not be induced).
+  if (minor_shortcuts && !T.induced) {
+    std::optional<std::vector<size_t>> opt_sub =
+        find_subgraph(G, T, 1000 + 10 * G.n * k);
+    if (opt_sub) {
+#ifdef DEBUG_GRAPH_MINOR
+      os << "MINOR: H is a subgraph of G\n";
+#endif
+      return opt_sub;
+    }
+  }
+  // Apex number: if G - S is planar, then the branch sets meeting S are at
+  // most |S|, and removing them from H gives a planar graph. So the apex
+  // number of H is at most the one of G. Since the test on G costs O(n^j)
+  // planarity tests, it is done for j <= 2 and moderate sizes only.
+  if (minor_shortcuts && !T.planar) {
+    if (T.apex_number == MINOR_UNUSED)
+      T.apex_number = apex_number(T.H);
+    for (size_t j = 1; j < T.apex_number; j++) {
+      if (j == 2 && G.n > 60)
+        break;
+      if (is_planar_minus(G, j)) {
+#ifdef DEBUG_GRAPH_MINOR
+        os << "MINOR: rejection by apex number\n";
+#endif
+        return {};
+      }
+    }
+  }
+  if (minor_shortcuts && !T.induced) {
+    std::optional<std::optional<std::vector<size_t>>> res =
+        split_separator(G, T, stats, os);
+    if (res)
+      return *res;
   }
   // Renumbering of the vertices of G by a breadth first search from a vertex
   // of maximal degree, so that the symmetry breaking on the minimal vertices
