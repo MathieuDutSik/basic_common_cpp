@@ -8,9 +8,13 @@
 # answers are known; a wrong answer or an incorrect model is reported and
 # makes the script exit with a non-zero status. A timeout is only reported.
 #
-# Usage:  ./run_benchmark.sh [--level quick|medium|hard] [--timeout SEC] [NAME ...]
+# Usage:  ./run_benchmark.sh [--level quick|medium|hard] [--timeout SEC]
+#                            [--no-shortcuts] [NAME ...]
 #   --level   run the instances up to this level (default: medium)
 #   --timeout seconds per instance (default: 60)
+#   --no-shortcuts  disable the shortcuts before the constraint search
+#             (subgraph search, rejections by outerplanarity and apex
+#             number), to measure the constraint search itself
 #   NAME ...  run only these instances (see "GRAPH_BenchMinor list")
 #
 # Honours the same environment variables as src_graph/Makefile
@@ -25,10 +29,12 @@ SRC="$ROOT/src_graph"
 LEVEL=medium
 TIMEOUT=60
 NAMES=()
+EXTRA=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --level) LEVEL="$2"; shift 2 ;;
     --timeout) TIMEOUT="$2"; shift 2 ;;
+    --no-shortcuts) EXTRA+=(--no-shortcuts); shift ;;
     *) NAMES+=("$1"); shift ;;
   esac
 done
@@ -77,7 +83,7 @@ n_error=0
 for name in "${NAMES[@]}"; do
   set +e
   # In a subshell, so that bash does not report the "Alarm clock".
-  (run_with_timeout "$TIMEOUT" "$PROG" run "$name") 2>/dev/null
+  (run_with_timeout "$TIMEOUT" "$PROG" run "$name" "${EXTRA[@]}") 2>/dev/null
   status=$?
   set -e
   if [ $status -eq 0 ]; then

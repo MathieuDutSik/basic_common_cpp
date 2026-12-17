@@ -18,6 +18,10 @@
 #   * families:  two families of minor-minimal graphs. For each family
 #                (X_i), X_i is not a minor of X_j for i != j, and X_i - e and
 #                X_i / e contain no X_j as a minor.
+# The random and literature modes are also run with --no-shortcuts, which
+# disables the shortcuts before the constraint search (subgraph search,
+# rejections by outerplanarity and apex number), so that the constraint
+# search itself is tested on all the instances.
 #
 # The families come from SageMath (src/sage/graphs/generators/families.py),
 # in the format of GRAPH_Read, with the same ordering:
@@ -65,8 +69,12 @@ for seed in 1 2; do
   echo "----- random seed=$seed -----"
   "$PROG" random "$seed" 1000
 done
+echo "----- random seed=3, without the shortcuts -----"
+"$PROG" random 3 1000 --no-shortcuts
 echo "----- literature -----"
 "$PROG" literature
+echo "----- literature, without the shortcuts -----"
+"$PROG" literature --no-shortcuts
 echo "----- families: Petersen family -----"
 "$PROG" families "$HERE"/PetersenFamily/PF_*
 echo "----- families: forbidden minors of the projective plane -----"
