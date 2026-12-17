@@ -69,7 +69,14 @@
 //     - 2 (s - 1) such edges, which gives a minimal size of B_h. Since the
 //     branch sets are disjoint, this bounds |B_h| from above, and if the
 //     fixed part of B_h reaches the bound, B_h is closed (e.g. for K_8 in
-//     a 6-regular graph on 16 vertices every branch set is an edge);
+//     a 6-regular graph on 16 vertices every branch set is an edge). The
+//     minimal size is raised during the search by the fixed part F_h of
+//     B_h: connecting F_h needs at least as many other vertices as the
+//     least number of non-fixed vertices on paths between its parts, and
+//     if F_h has fewer than deg_H(h) possible neighbors, each vertex added
+//     to B_h gives at most Delta(G) - 1 new ones. For an edge {h, h'} of
+//     H, B_h + B_h' is connected, which gives a lower bound on |B_h| +
+//     |B_h'| in the same way, and these bounds add up over a matching of H;
 //   * if all vertices are used, an edge budget: the edges inside the branch
 //     sets (at least |B_h| - 1 plus the cycle rank of the fixed part) and
 //     the edges between fixed branch sets that do not realize a new edge of
@@ -81,7 +88,9 @@
 //   sets first (good e.g. for K_5 - e in grids). The two searches are run
 //   alternately up to B and B/4 nodes, B multiplied by 4 at each round,
 //   until one is finished. They are suspended and resumed (an explicit
-//   stack), so no work is redone.
+//   stack), so no work is redone. The propagations work on sets of
+//   vertices stored as bitsets (one word if G has at most 64 vertices) and
+//   do not allocate memory.
 //
 // Induced minors.
 // H is an induced minor of G if H is obtained from an induced subgraph of G
@@ -641,7 +650,7 @@ struct MinorStats {
 };
 
 // The constraint search on a graph G that is not reduced further.
-struct MinorCSP {
+template <size_t W> struct MinorCSP {
   SimpleGraph const &G;
   MinorTarget const &T;
   MinorStats &stats;
@@ -693,11 +702,204 @@ struct MinorCSP {
       }
     }
     count_size.resize(k);
+    if constexpr (W > 0) {
+      if (64 * W < n) {
+        std::cerr << "MINOR: MinorCSP<" << W << "> for n=" << n << "\n";
+        throw TerminalException{1};
+      }
+    }
+    nw_dyn = (W > 0) ? W : (n + 63) / 64;
+    size_t nw = nw_dyn;
+    adj_bits.assign(n * nw, 0);
+    for (size_t v = 0; v < n; v++)
+      for (auto &u : G.adj[v])
+        set_bit(adjb(v), u);
+    col_bits.assign(k * nw, 0);
+    fix_bits.assign(k * nw, 0);
+    set_a.assign(nw, 0);
+    set_b.assign(nw, 0);
+    set_c.assign(nw, 0);
+    set_d.assign(nw, 0);
+    lb_conn.assign(k, 0);
+    max_deg = 0;
+    for (auto &l : G.adj)
+      max_deg = std::max(max_deg, l.size());
   }
+  size_t max_deg;
   std::vector<size_t> min_size;
   std::vector<size_t> count_size;
 
   static Tmask bit(size_t h) { return Tmask(1) << h; }
+
+  // Sets of vertices of G as bitsets of nwc() words: adjb(v) is N(v) and, for
+  // the current domains and h < k, col(h) = {v : h in D(v)} and fix(h) =
+  // {v : D(v) = {h}}. The rules that use col and fix keep them up to date.
+  size_t nw_dyn = 0;
+  // The number of words, a constant if W > 0.
+  size_t nwc() const {
+    if constexpr (W > 0)
+      return W;
+    else
+      return nw_dyn;
+  }
+  void zero(uint64_t *x) const {
+    for (size_t j = 0; j < nwc(); j++)
+      x[j] = 0;
+  }
+  std::vector<uint64_t> adj_bits, col_bits, fix_bits;
+  std::vector<uint64_t> set_a, set_b, set_c, set_d;
+  // Pair bounds: for an edge {h1, h2} of H with F_h1 and F_h2 non-empty,
+  // B_h1 + B_h2 is connected and contains F_h1 + F_h2 within col(h1) +
+  // col(h2), so |B_h1| + |B_h2| >= |F_h1| + |F_h2| + (non-fixed vertices
+  // needed to connect them). The excesses over lb_h1 + lb_h2 of a matching
+  // of H add up. Returns false if F_h1 + F_h2 cannot be connected.
+  std::vector<std::pair<size_t, size_t>> l_excess;
+  bool pair_excess(size_t &tot) {
+    tot = 0;
+    l_excess.clear();
+    for (auto &e : T.l_edge) {
+      size_t h1 = e.first, h2 = e.second;
+      uint64_t *f1 = fix(h1), *f2 = fix(h2), *c1 = col(h1), *c2 = col(h2);
+      size_t first = MINOR_UNUSED;
+      bool has2 = false;
+      for (size_t j = 0; j < nwc(); j++) {
+        if (first == MINOR_UNUSED && f1[j])
+          first = j * 64 + std::countr_zero(f1[j]);
+        if (f2[j])
+          has2 = true;
+      }
+      if (first == MINOR_UNUSED || !has2)
+        continue;
+      // 0-1 search from first in col(h1) + col(h2), cost 1 for non-fixed.
+      zero(set_a.data());
+      zero(set_b.data());
+      zero(set_d.data());
+      set_bit(set_a.data(), first);
+      set_bit(set_b.data(), first);
+      size_t layer = 0;
+      size_t extra = MINOR_UNUSED;
+      while (true) {
+        while (true) {
+          zero(set_c.data());
+          for (size_t i = 0; i < nwc(); i++) {
+            uint64_t w = set_b[i];
+            while (w) {
+              uint64_t const *av = adjb(i * 64 + std::countr_zero(w));
+              w &= w - 1;
+              for (size_t j = 0; j < nwc(); j++)
+                set_c[j] |= av[j];
+            }
+          }
+          bool any = false;
+          for (size_t j = 0; j < nwc(); j++) {
+            uint64_t ff = f1[j] | f2[j];
+            uint64_t nb = set_c[j] & (c1[j] | c2[j]) & ~set_a[j];
+            set_d[j] |= nb & ~ff;
+            set_c[j] = nb & ff;
+            set_a[j] |= set_c[j];
+            any |= set_c[j] != 0;
+          }
+          if (!any)
+            break;
+          std::swap(set_b, set_c);
+        }
+        bool all_fixed = true;
+        for (size_t j = 0; j < nwc(); j++)
+          if ((f1[j] | f2[j]) & ~set_a[j])
+            all_fixed = false;
+        if (all_fixed) {
+          extra = layer;
+          break;
+        }
+        bool any = false;
+        for (size_t j = 0; j < nwc(); j++) {
+          set_b[j] = set_d[j] & ~set_a[j];
+          set_a[j] |= set_b[j];
+          set_d[j] = 0;
+          any |= set_b[j] != 0;
+        }
+        if (!any)
+          break;
+        layer++;
+      }
+      if (extra == MINOR_UNUSED)
+        return false;
+      size_t pair_lb = count_size[h1] + count_size[h2] + extra;
+      size_t lb1 = std::max({min_size[h1], count_size[h1], lb_conn[h1]});
+      size_t lb2 = std::max({min_size[h2], count_size[h2], lb_conn[h2]});
+      if (pair_lb > lb1 + lb2)
+        l_excess.push_back({pair_lb - lb1 - lb2, h1 * 64 + h2});
+    }
+    // A matching, chosen greedily by decreasing excess.
+    std::sort(l_excess.rbegin(), l_excess.rend());
+    Tmask used = 0;
+    for (auto &p : l_excess) {
+      size_t h1 = p.second / 64, h2 = p.second % 64;
+      if ((used & bit(h1)) || (used & bit(h2)))
+        continue;
+      used |= bit(h1) | bit(h2);
+      tot += p.first;
+    }
+    return true;
+  }
+  // Lower bounds on |B_h| from the connectivity and growth rules.
+  std::vector<size_t> lb_conn;
+  // The classes h whose fixed part is connected (valid after the
+  // connectivity rule, updated by remove_label_cf; assign_cf keeps it
+  // connected). The separators are not needed for these classes.
+  Tmask fixed_connected = 0;
+  uint64_t *adjb(size_t v) { return adj_bits.data() + v * nwc(); }
+  uint64_t *col(size_t h) { return col_bits.data() + h * nwc(); }
+  uint64_t *fix(size_t h) { return fix_bits.data() + h * nwc(); }
+  static void set_bit(uint64_t *s, size_t v) {
+    s[v >> 6] |= uint64_t(1) << (v & 63);
+  }
+  static void clear_bit(uint64_t *s, size_t v) {
+    s[v >> 6] &= ~(uint64_t(1) << (v & 63));
+  }
+  void compute_cols(std::vector<Tmask> const &D) {
+    std::fill(col_bits.begin(), col_bits.end(), 0);
+    std::fill(fix_bits.begin(), fix_bits.end(), 0);
+    for (size_t v = 0; v < n; v++) {
+      Tmask dv = D[v];
+      Tmask m = dv & ~MASK_UNUSED;
+      if (m == dv && is_single(m))
+        set_bit(fix(std::countr_zero(m)), v);
+      while (m) {
+        set_bit(col(std::countr_zero(m)), v);
+        m &= m - 1;
+      }
+    }
+  }
+  // Removes the label h < k from D(v), keeping col and fix up to date.
+  bool remove_label_cf(std::vector<Tmask> &D, size_t v, size_t h,
+                       bool &changed) {
+    Tmask b = bit(h);
+    if ((D[v] & b) == 0)
+      return true;
+    D[v] &= ~b;
+    changed = true;
+    clear_bit(col(h), v);
+    Tmask dv = D[v];
+    if (dv == 0)
+      return false;
+    if ((dv & MASK_UNUSED) == 0 && is_single(dv)) {
+      set_bit(fix(std::countr_zero(dv)), v);
+      fixed_connected &= ~dv;
+    }
+    return true;
+  }
+  // Sets D(v) = {h}, with h in D(v), keeping col and fix up to date.
+  void assign_cf(std::vector<Tmask> &D, size_t v, size_t h, bool &changed) {
+    Tmask m = D[v] & ~MASK_UNUSED & ~bit(h);
+    while (m) {
+      clear_bit(col(std::countr_zero(m)), v);
+      m &= m - 1;
+    }
+    D[v] = bit(h);
+    set_bit(fix(h), v);
+    changed = true;
+  }
   static bool is_single(Tmask m) { return m != 0 && (m & (m - 1)) == 0; }
 
   uint32_t new_mark() {
@@ -801,7 +1003,7 @@ struct MinorCSP {
         l_fixed[std::countr_zero(dv)].push_back(v);
     }
     for (size_t h = 0; h < k; h++) {
-      if (l_fixed[h].size() < 2)
+      if (l_fixed[h].size() < 2 || (fixed_connected & bit(h)))
         continue;
       Tmask b = bit(h);
       uint32_t mv = new_mark();
@@ -815,6 +1017,7 @@ struct MinorCSP {
         if (cut[v] > 0 && D[v] != b) {
           D[v] = b;
           changed = true;
+          fixed_connected &= ~D[v];
           l_fixed[h].push_back(v);
         }
     }
@@ -906,137 +1109,234 @@ struct MinorCSP {
               return false;
         }
       }
-      // Connectivity of the branch sets.
+      // Connectivity of the branch sets: the vertices of col(h) that are
+      // not connected to the fixed ones within col(h) lose the label h.
+      compute_cols(D);
+      std::fill(lb_conn.begin(), lb_conn.end(), 0);
+      fixed_connected = 0;
       for (size_t h = 0; h < k; h++) {
-        Tmask b = bit(h);
+        uint64_t *ch = col(h), *fh = fix(h);
         size_t first = MINOR_UNUSED;
-        size_t n_fixed = 0;
         bool has_any = false;
-        for (size_t v = 0; v < n; v++) {
-          if (D[v] & b) {
+        for (size_t i = 0; i < nwc(); i++) {
+          if (ch[i])
             has_any = true;
-            if (D[v] == b) {
-              if (first == MINOR_UNUSED)
-                first = v;
-              n_fixed++;
-            }
-          }
+          if (first == MINOR_UNUSED && fh[i])
+            first = i * 64 + std::countr_zero(fh[i]);
         }
         if (!has_any)
           return false;
         if (first == MINOR_UNUSED)
           continue;
-        uint32_t mv = new_mark();
-        size_t len = 0;
-        bfs[len++] = first;
-        mark[first] = mv;
-        size_t n_reach_fixed = 0;
-        for (size_t pos = 0; pos < len; pos++) {
-          size_t v = bfs[pos];
-          if (D[v] == b)
-            n_reach_fixed++;
-          for (auto &u : G.adj[v])
-            if (mark[u] != mv && (D[u] & b)) {
-              mark[u] = mv;
-              bfs[len++] = u;
+        // Search from first within col(h), by layers: the layer of a vertex
+        // is the least number of non-fixed vertices on a path from first.
+        // The reached set is in set_a, the vertices to expand in set_b and
+        // the non-fixed vertices of the next layer in set_d.
+        zero(set_a.data());
+        zero(set_b.data());
+        zero(set_d.data());
+        set_bit(set_a.data(), first);
+        set_bit(set_b.data(), first);
+        size_t layer = 0;
+        size_t extra = MINOR_UNUSED;
+        while (true) {
+          while (true) {
+            zero(set_c.data());
+            for (size_t i = 0; i < nwc(); i++) {
+              uint64_t w = set_b[i];
+              while (w) {
+                uint64_t const *av = adjb(i * 64 + std::countr_zero(w));
+                w &= w - 1;
+                for (size_t j = 0; j < nwc(); j++)
+                  set_c[j] |= av[j];
+              }
             }
+            bool any = false;
+            for (size_t j = 0; j < nwc(); j++) {
+              uint64_t nb = set_c[j] & ch[j] & ~set_a[j];
+              set_d[j] |= nb & ~fh[j];
+              set_c[j] = nb & fh[j];
+              set_a[j] |= set_c[j];
+              any |= set_c[j] != 0;
+            }
+            if (!any)
+              break;
+            std::swap(set_b, set_c);
+          }
+          if (extra == MINOR_UNUSED) {
+            bool all_fixed = true;
+            for (size_t j = 0; j < nwc(); j++)
+              if (fh[j] & ~set_a[j])
+                all_fixed = false;
+            if (all_fixed)
+              extra = layer;
+          }
+          bool any = false;
+          for (size_t j = 0; j < nwc(); j++) {
+            set_b[j] = set_d[j] & ~set_a[j];
+            set_a[j] |= set_b[j];
+            set_d[j] = 0;
+            any |= set_b[j] != 0;
+          }
+          if (!any)
+            break;
+          layer++;
         }
-        if (n_reach_fixed < n_fixed)
-          return false;
-        for (size_t v = 0; v < n; v++)
-          if ((D[v] & b) && mark[v] != mv)
-            if (!remove_label(D, v, b, changed))
+        if (extra == 0)
+          fixed_connected |= bit(h);
+        if (extra != MINOR_UNUSED) {
+          size_t cnt = 0;
+          for (size_t j = 0; j < nwc(); j++)
+            cnt += std::popcount(fh[j]);
+          lb_conn[h] = cnt + extra;
+        }
+        for (size_t i = 0; i < nwc(); i++)
+          if (fh[i] & ~set_a[i])
+            return false;
+        for (size_t i = 0; i < nwc(); i++) {
+          uint64_t w = ch[i] & ~set_a[i];
+          while (w) {
+            size_t v = i * 64 + std::countr_zero(w);
+            w &= w - 1;
+            if (!remove_label_cf(D, v, h, changed))
               return false;
-      }
-      // Growth by degree: the vertices of H adjacent to h need distinct
-      // vertices of G adjacent to B_h. If the fixed part S_h does not have
-      // enough possible such neighbors, then B_h is larger than S_h and
-      // contains a neighbor of S_h whose domain contains h. If there is
-      // only one such vertex, it is in B_h.
-      for (size_t h = 0; h < k; h++) {
-        Tmask b = bit(h);
-        size_t deg_h = T.H.adj[h].size();
-        uint32_t mv = new_mark();
-        bool has_fixed = false;
-        size_t n_witness = 0;
-        size_t n_front = 0;
-        size_t front = MINOR_UNUSED;
-        for (size_t v = 0; v < n; v++) {
-          if (D[v] != b)
-            continue;
-          has_fixed = true;
-          for (auto &u : G.adj[v]) {
-            if (D[u] == b || mark[u] == mv)
-              continue;
-            mark[u] = mv;
-            if (D[u] & T.adj_mask[h])
-              n_witness++;
-            if (D[u] & b) {
-              n_front++;
-              front = u;
-            }
           }
         }
-        if (!has_fixed || n_witness >= deg_h)
+      }
+      // Growth by degree: the vertices of H adjacent to h need distinct
+      // vertices of G adjacent to B_h. If the fixed part F_h does not have
+      // enough possible such neighbors, then B_h is larger than F_h and
+      // contains a neighbor of F_h whose domain contains h. If there is
+      // only one such vertex, it is in B_h.
+      for (size_t h = 0; h < k; h++) {
+        uint64_t *ch = col(h), *fh = fix(h);
+        size_t deg_h = T.H.adj[h].size();
+        // N(F_h) \ F_h in set_a
+        zero(set_a.data());
+        bool has_fixed = false;
+        for (size_t i = 0; i < nwc(); i++) {
+          uint64_t w = fh[i];
+          if (w)
+            has_fixed = true;
+          while (w) {
+            uint64_t const *av = adjb(i * 64 + std::countr_zero(w));
+            w &= w - 1;
+            for (size_t j = 0; j < nwc(); j++)
+              set_a[j] |= av[j];
+          }
+        }
+        if (!has_fixed)
           continue;
+        // The possible witnesses: union of the col(h') for h' adjacent to h.
+        zero(set_b.data());
+        Tmask m = T.adj_mask[h];
+        while (m) {
+          uint64_t const *c2 = col(std::countr_zero(m));
+          m &= m - 1;
+          for (size_t j = 0; j < nwc(); j++)
+            set_b[j] |= c2[j];
+        }
+        size_t n_witness = 0;
+        for (size_t j = 0; j < nwc(); j++) {
+          set_a[j] &= ~fh[j];
+          n_witness += std::popcount(set_a[j] & set_b[j]);
+        }
+        if (n_witness >= deg_h)
+          continue;
+        {
+          // Each vertex added to B_h gives at most max_deg - 1 new
+          // neighbors.
+          size_t cnt = 0;
+          for (size_t j = 0; j < nwc(); j++)
+            cnt += std::popcount(fh[j]);
+          size_t need = deg_h - n_witness;
+          size_t extra =
+              max_deg > 1 ? (need + max_deg - 2) / (max_deg - 1) : need;
+          lb_conn[h] = std::max(lb_conn[h], cnt + extra);
+        }
+        size_t n_front = 0;
+        size_t front = MINOR_UNUSED;
+        for (size_t j = 0; j < nwc(); j++) {
+          uint64_t w = set_a[j] & ch[j];
+          if (w) {
+            n_front += std::popcount(w);
+            front = j * 64 + std::countr_zero(w);
+          }
+        }
         if (n_front == 0)
           return false;
-        if (n_front == 1) {
-          D[front] = b;
-          changed = true;
-        }
+        if (n_front == 1)
+          assign_cf(D, front, h, changed);
       }
       // Sizes. Let F_h be the fixed part of B_h and lb_h = max(min_size[h],
-      // |F_h|) <= |B_h|. The branch sets are disjoint in the n_avail
-      // vertices that can be used, so |B_h| <= ub_h = n_avail - sum of the
-      // lb_h' for h' != h. If |F_h| = ub_h, then B_h = F_h: the label h is
-      // removed from the other vertices.
+      // |F_h|, lb_conn[h]) <= |B_h|, lb_conn[h] being the bounds from the
+      // connectivity and growth rules. The branch sets are disjoint in the
+      // n_avail vertices that can be used, so |B_h| <= ub_h = n_avail - sum
+      // of the lb_h' for h' != h. If |F_h| = ub_h, then B_h = F_h: the label
+      // h is removed from the other vertices.
       {
-        std::fill(count_size.begin(), count_size.end(), 0);
-        size_t n_avail = 0;
-        for (size_t v = 0; v < n; v++) {
-          Tmask dv = D[v];
-          if (dv == MASK_UNUSED)
-            continue;
-          n_avail++;
-          if ((dv & MASK_UNUSED) == 0 && is_single(dv))
-            count_size[std::countr_zero(dv)]++;
-        }
+        size_t n_avail = n;
+        if (allow_unused)
+          for (size_t v = 0; v < n; v++)
+            if (D[v] == MASK_UNUSED)
+              n_avail--;
         size_t sum_lb = 0;
-        for (size_t h = 0; h < k; h++)
-          sum_lb += std::max(min_size[h], count_size[h]);
+        for (size_t h = 0; h < k; h++) {
+          size_t cnt = 0;
+          uint64_t *fh = fix(h);
+          for (size_t j = 0; j < nwc(); j++)
+            cnt += std::popcount(fh[j]);
+          count_size[h] = cnt;
+          sum_lb += std::max({min_size[h], cnt, lb_conn[h]});
+        }
         if (sum_lb > n_avail)
           return false;
+        size_t excess;
+        if (!pair_excess(excess) || sum_lb + excess > n_avail)
+          return false;
         for (size_t h = 0; h < k; h++) {
-          size_t lb_h = std::max(min_size[h], count_size[h]);
+          size_t lb_h = std::max({min_size[h], count_size[h], lb_conn[h]});
           size_t ub_h = n_avail - (sum_lb - lb_h);
           if (count_size[h] < ub_h)
             continue;
-          Tmask b = bit(h);
-          for (size_t v = 0; v < n; v++)
-            if ((D[v] & b) && D[v] != b)
-              if (!remove_label(D, v, b, changed))
+          uint64_t *ch = col(h), *fh = fix(h);
+          for (size_t j = 0; j < nwc(); j++) {
+            uint64_t w = ch[j] & ~fh[j];
+            while (w) {
+              size_t v = j * 64 + std::countr_zero(w);
+              w &= w - 1;
+              if (!remove_label_cf(D, v, h, changed))
                 return false;
+            }
+          }
         }
       }
       // Symmetry breaking for twins: min(B_a) < min(B_b)
       for (auto &pair : T.twin_order) {
-        Tmask ba = bit(pair.first);
-        Tmask bb = bit(pair.second);
+        size_t a = pair.first, b = pair.second;
+        uint64_t *ca = col(a), *cb = col(b), *fb = fix(b);
         size_t lb_a = MINOR_UNUSED;
-        for (size_t v = 0; v < n; v++)
-          if (D[v] & ba) {
-            lb_a = v;
+        for (size_t j = 0; j < nwc(); j++)
+          if (ca[j]) {
+            lb_a = j * 64 + std::countr_zero(ca[j]);
             break;
           }
         if (lb_a == MINOR_UNUSED)
           return false;
-        for (size_t v = 0; v <= lb_a; v++)
-          if (!remove_label(D, v, bb, changed))
-            return false;
-        for (size_t v = 0; v < n; v++)
-          if (D[v] == bb) {
-            if (lb_a >= v)
+        for (size_t j = 0; j <= (lb_a >> 6); j++) {
+          uint64_t w = cb[j];
+          if (j == (lb_a >> 6) && (lb_a & 63) != 63)
+            w &= (uint64_t(1) << ((lb_a & 63) + 1)) - 1;
+          while (w) {
+            size_t v = j * 64 + std::countr_zero(w);
+            w &= w - 1;
+            if (!remove_label_cf(D, v, b, changed))
+              return false;
+          }
+        }
+        for (size_t j = 0; j < nwc(); j++)
+          if (fb[j]) {
+            if (lb_a >= j * 64 + std::countr_zero(fb[j]))
               return false;
             break;
           }
@@ -1215,7 +1515,9 @@ struct MinorCSP {
     std::vector<Child> children;
     size_t idx;
   };
+  // The frames stack[0..depth-1]; the frames above are kept for reuse.
   std::vector<Frame> stack;
+  size_t depth = 0;
   bool started = false;
   bool finished = false;
   std::optional<std::vector<size_t>> result;
@@ -1390,15 +1692,16 @@ struct MinorCSP {
         return;
       }
       stack.push_back(std::move(root));
+      depth = 1;
     }
     std::vector<Tmask> D2;
     std::vector<Child> children;
-    while (!stack.empty()) {
+    while (depth > 0) {
       if (n_local >= node_budget)
         return;
-      Frame &f = stack.back();
+      Frame &f = stack[depth - 1];
       if (f.idx == f.children.size()) {
-        stack.pop_back();
+        depth--;
         continue;
       }
       Child c = f.children[f.idx++];
@@ -1422,14 +1725,60 @@ struct MinorCSP {
       if (ret == 1) {
         finished = true;
         stack.clear();
+        depth = 0;
         return;
       }
-      if (ret == 2)
-        stack.push_back(Frame{D2, children, 0});
+      if (ret == 2) {
+        if (depth == stack.size())
+          stack.push_back(Frame{D2, {}, 0});
+        else
+          stack[depth].D = D2;
+        std::swap(stack[depth].children, children);
+        stack[depth].idx = 0;
+        depth++;
+      }
     }
     finished = true;
   }
 };
+
+// Portfolio: no value ordering is good for all the cases (starting new
+// branch sets first is good for complete graphs H, growing the existing
+// ones first is good for K_5 - e in grids). So both orderings are run
+// alternately, up to B and B/4 nodes, B being multiplied by 4 at each
+// round. Each search is complete, so the first one that finishes gives
+// the answer. The searches are suspended and resumed, not restarted, so
+// no node is explored twice by the same ordering. W is the number of words
+// of the bitsets of vertices (0 if not fixed at compile time).
+template <size_t W>
+std::optional<std::vector<size_t>>
+run_portfolio(SimpleGraph const &G_ord, MinorTarget const &T, MinorStats &stats,
+              bool allow_unused) {
+  std::optional<std::vector<size_t>> opt;
+  MinorCSP<W> csp0(G_ord, T, stats, allow_unused);
+  MinorCSP<W> csp1(G_ord, T, stats, allow_unused);
+  csp0.value_order = 0;
+  csp1.value_order = 1;
+  size_t budget = 10000;
+  while (true) {
+    csp0.node_budget = budget;
+    csp0.run();
+    if (csp0.finished) {
+      opt = csp0.result;
+      break;
+    }
+    // The second ordering gets a smaller budget, so that the overhead on
+    // the cases without minor (where it explores the same tree) is limited.
+    csp1.node_budget = budget / 4;
+    csp1.run();
+    if (csp1.finished) {
+      opt = csp1.result;
+      break;
+    }
+    budget *= 4;
+  }
+  return opt;
+}
 
 // Search for H as a subgraph of G: an injective map phi from V(H) to V(G)
 // such that phi(h) phi(h') is an edge of G for every edge h h' of H. This
@@ -1992,36 +2341,14 @@ find_model_rec(SimpleGraph const &G, MinorTarget const &T, MinorStats &stats,
         }
   }
   SimpleGraph G_ord = induced_subgraph(G, order);
-  // Portfolio: no value ordering is good for all the cases (starting new
-  // branch sets first is good for complete graphs H, growing the existing
-  // ones first is good for K_5 - e in grids). So both orderings are run
-  // alternately, up to B and B/4 nodes, B being multiplied by 4 at each
-  // round. Each search is complete, so the first one that finishes gives
-  // the answer. The searches are suspended and resumed, not restarted, so
-  // no node is explored twice by the same ordering.
+  // The search, by a portfolio of two value orderings (see run_portfolio).
   std::optional<std::vector<size_t>> opt;
-  MinorCSP csp0(G_ord, T, stats, allow_unused);
-  MinorCSP csp1(G_ord, T, stats, allow_unused);
-  csp0.value_order = 0;
-  csp1.value_order = 1;
-  size_t budget = 10000;
-  while (true) {
-    csp0.node_budget = budget;
-    csp0.run();
-    if (csp0.finished) {
-      opt = csp0.result;
-      break;
-    }
-    // The second ordering gets a smaller budget, so that the overhead on
-    // the cases without minor (where it explores the same tree) is limited.
-    csp1.node_budget = budget / 4;
-    csp1.run();
-    if (csp1.finished) {
-      opt = csp1.result;
-      break;
-    }
-    budget *= 4;
-  }
+  if (n <= 64)
+    opt = run_portfolio<1>(G_ord, T, stats, allow_unused);
+  else if (n <= 128)
+    opt = run_portfolio<2>(G_ord, T, stats, allow_unused);
+  else
+    opt = run_portfolio<0>(G_ord, T, stats, allow_unused);
   if (!opt)
     return {};
   std::vector<size_t> lab(n, MINOR_UNUSED);
