@@ -70,11 +70,12 @@
 //     H must leave at least |E(H)| edges;
 //   * the symmetries of H coming from twins (vertices with the same
 //     neighborhood) are broken by requiring min(B_a) < min(B_b).
-//   Two value orderings are used, with restarts: starting new branch sets
-//   first (good for complete graphs H), or growing the smallest adjacent
-//   unsatisfied branch sets first (good e.g. for K_5 - e in grids). They are
-//   run alternately with node budgets B and B/4, B multiplied by 4 at each
-//   round, until one run is complete.
+//   Two value orderings are used: starting new branch sets first (good for
+//   complete graphs H), or growing the smallest adjacent unsatisfied branch
+//   sets first (good e.g. for K_5 - e in grids). The two searches are run
+//   alternately up to B and B/4 nodes, B multiplied by 4 at each round,
+//   until one is finished. They are suspended and resumed (an explicit
+//   stack), so no work is redone.
 //
 // Induced minors.
 // H is an induced minor of G if H is obtained from an induced subgraph of G
@@ -646,13 +647,14 @@ struct MinorCSP {
   size_t k;
   size_t n_edge;
   // Value ordering: 0 starts new branch sets first, 1 grows the adjacent
-  // unsatisfied branch sets first. The search stops (aborted = true) after
-  // node_budget nodes.
+  // unsatisfied branch sets first. The search is suspended after
+  // node_budget nodes (see run).
   int value_order = 0;
   size_t node_budget = std::numeric_limits<size_t>::max();
   size_t n_local = 0;
-  bool aborted = false;
   // work arrays
+  std::vector<Tmask> mask_work;
+  std::vector<size_t> first_work, count_work;
   std::vector<size_t> bfs;
   std::vector<uint32_t> mark;
   uint32_t mark_val = 0;
@@ -697,7 +699,7 @@ struct MinorCSP {
   std::vector<uint32_t> is_root, is_target;
 
   size_t separator_count(std::vector<Tmask> const &D, Tmask region,
-                         std::vector<size_t> const &l_root, uint32_t mv) {
+                         size_t const *l_root, size_t n_root, uint32_t mv) {
     for (size_t v = 0; v < n; v++) {
       disc[v] = 0;
       cut[v] = 0;
@@ -706,7 +708,8 @@ struct MinorCSP {
     size_t time = 1;
     size_t n_reached = 0;
     std::vector<size_t> &stack = bfs;
-    for (auto &r : l_root) {
+    for (size_t i_root = 0; i_root < n_root; i_root++) {
+      size_t r = l_root[i_root];
       if (disc[r] != 0)
         continue;
       size_t len = 0;
@@ -757,8 +760,12 @@ struct MinorCSP {
   //   region of h, then v is in B_h.
   // * if {h, h'} is an edge of H not yet realized and removing v separates
   //   the fixed vertices of h from the ones of h', then v is in B_h or B_h'.
+  std::vector<std::vector<size_t>> l_fixed;
+  std::vector<uint8_t> realized_pair;
   bool propagate_separators(std::vector<Tmask> &D, bool &changed) {
-    std::vector<std::vector<size_t>> l_fixed(k);
+    l_fixed.resize(k);
+    for (auto &l : l_fixed)
+      l.clear();
     for (size_t v = 0; v < n; v++) {
       Tmask dv = D[v];
       if ((dv & MASK_UNUSED) == 0 && is_single(dv))
@@ -772,7 +779,7 @@ struct MinorCSP {
       is_root[l_fixed[h][0]] = mv;
       for (size_t i = 1; i < l_fixed[h].size(); i++)
         is_target[l_fixed[h][i]] = mv;
-      size_t n_reached = separator_count(D, b, {l_fixed[h][0]}, mv);
+      size_t n_reached = separator_count(D, b, &l_fixed[h][0], 1, mv);
       if (n_reached + 1 < l_fixed[h].size())
         return false;
       for (size_t v = 0; v < n; v++)
@@ -782,7 +789,8 @@ struct MinorCSP {
           l_fixed[h].push_back(v);
         }
     }
-    std::vector<uint8_t> realized(k * k, 0);
+    std::vector<uint8_t> &realized = realized_pair;
+    realized.assign(k * k, 0);
     for (size_t v = 0; v < n; v++) {
       Tmask dv = D[v];
       if ((dv & MASK_UNUSED) != 0 || !is_single(dv))
@@ -806,7 +814,8 @@ struct MinorCSP {
         is_root[v] = mv;
       for (auto &v : l_fixed[h2])
         is_target[v] = mv;
-      size_t n_reached = separator_count(D, b12, l_fixed[h1], mv);
+      size_t n_reached =
+          separator_count(D, b12, l_fixed[h1].data(), l_fixed[h1].size(), mv);
       if (n_reached == 0)
         return false;
       for (size_t v = 0; v < n; v++)
@@ -977,7 +986,8 @@ struct MinorCSP {
       if (changed)
         continue;
       // Edges of H: existence of possible witnesses.
-      std::vector<Tmask> cover(k, 0);
+      std::vector<Tmask> &cover = mask_work;
+      cover.assign(k, 0);
       for (size_t v = 0; v < n; v++) {
         Tmask dv = D[v] & ~MASK_UNUSED;
         if (dv == 0)
@@ -1033,14 +1043,17 @@ struct MinorCSP {
     }
     return x;
   }
+  std::vector<size_t> lab_budget;
   bool edge_budget(std::vector<Tmask> const &D) {
-    std::vector<size_t> lab(n, MINOR_UNUSED);
+    std::vector<size_t> &lab = lab_budget;
+    lab.assign(n, MINOR_UNUSED);
     for (size_t v = 0; v < n; v++) {
       uf[v] = v;
       if (is_single(D[v]) && (D[v] & MASK_UNUSED) == 0)
         lab[v] = static_cast<size_t>(std::countr_zero(D[v]));
     }
-    std::vector<uint8_t> seen_pair(k * k, 0);
+    std::vector<uint8_t> &seen_pair = realized_pair;
+    seen_pair.assign(k * k, 0);
     size_t n_wasted = 0;
     size_t n_internal = 0;
     size_t n_merge = 0;
@@ -1087,9 +1100,12 @@ struct MinorCSP {
         lab[v] = MINOR_UNUSED;
     }
     Tmask sat = 0;
-    std::vector<Tmask> realized(k, 0);
-    std::vector<size_t> first(k, MINOR_UNUSED);
-    std::vector<size_t> count(k, 0);
+    std::vector<Tmask> &realized = mask_work;
+    realized.assign(k, 0);
+    std::vector<size_t> &first = first_work;
+    first.assign(k, MINOR_UNUSED);
+    std::vector<size_t> &count = count_work;
+    count.assign(k, 0);
     for (size_t v = 0; v < n; v++) {
       size_t h = lab[v];
       if (h == MINOR_UNUSED)
@@ -1122,24 +1138,48 @@ struct MinorCSP {
     return sat;
   }
 
-  std::optional<std::vector<size_t>> search(std::vector<Tmask> &D) {
+  // A child of a node of the search: D2 = D with D2[v] = b. If
+  // clear_before, the label b is also removed from the vertices before v
+  // (choice of the minimal vertex of B_h); if this empties a domain, this
+  // child and the following ones fail.
+  struct Child {
+    size_t v;
+    Tmask b;
+    bool clear_before;
+  };
+  // A node of the search, after the propagation, with its children.
+  struct Frame {
+    std::vector<Tmask> D;
+    std::vector<Child> children;
+    size_t idx;
+  };
+  std::vector<Frame> stack;
+  bool started = false;
+  bool finished = false;
+  std::optional<std::vector<size_t>> result;
+  std::vector<size_t> lab_work;
+  std::vector<size_t> csize;
+
+  // Processes one node: propagation, then either a contradiction (0), a
+  // model (1, in result), or the list of children (2).
+  int expand(std::vector<Tmask> &D, std::vector<Child> &children) {
     stats.n_node++;
     n_local++;
-    if (n_local > node_budget) {
-      aborted = true;
-      return {};
-    }
     if (!propagate(D))
-      return {};
-    std::vector<size_t> lab(n);
+      return 0;
+    std::vector<size_t> &lab = lab_work;
     Tmask sat = satisfied_classes(D, lab);
     Tmask all_cls = (k == 64) ? ~Tmask(0) : (bit(k) - 1);
-    if (sat == all_cls)
-      return lab;
+    if (sat == all_cls) {
+      result = lab;
+      return 1;
+    }
+    children.clear();
     // Choice 1: an undecided vertex adjacent to an unsatisfied branch set.
     size_t best_v = MINOR_UNUSED;
     int best_size = 0;
     int best_adj = 0;
+    Tmask best_adj_cls = 0;
     for (size_t v = 0; v < n; v++) {
       if (is_single(D[v]))
         continue;
@@ -1158,30 +1198,25 @@ struct MinorCSP {
         best_v = v;
         best_size = size;
         best_adj = n_adj;
+        best_adj_cls = adj_cls;
       }
     }
     if (best_v != MINOR_UNUSED) {
       size_t v = best_v;
-      Tmask adj_unsat = 0;
-      for (auto &u : G.adj[v]) {
-        size_t h = lab[u];
-        if (h != MINOR_UNUSED && (sat & bit(h)) == 0)
-          adj_unsat |= bit(h);
-      }
+      Tmask adj_unsat = best_adj_cls;
       Tmask dv = D[v];
-      std::vector<Tmask> l_val;
       auto push_bits = [&](Tmask m) -> void {
         while (m) {
           Tmask b = m & (~m + 1);
           m &= m - 1;
-          l_val.push_back(b);
+          children.push_back({v, b, false});
         }
       };
       // Value ordering, good for finding models: first the classes not yet
       // started, then the classes adjacent to v that are unsatisfied, then
       // the other ones, smaller classes first. "Unused" comes last.
       Tmask fixed_any = 0;
-      std::vector<size_t> csize(k, 0);
+      std::fill(csize.begin(), csize.end(), 0);
       for (size_t w = 0; w < n; w++)
         if (lab[w] != MINOR_UNUSED) {
           fixed_any |= bit(lab[w]);
@@ -1190,14 +1225,15 @@ struct MinorCSP {
       Tmask unrooted_v = dv & ~fixed_any & ~MASK_UNUSED;
       if (value_order == 0)
         push_bits(unrooted_v);
-      std::vector<Tmask> l_rest;
+      std::array<Tmask, 64> l_rest;
+      size_t n_rest = 0;
       Tmask m_rest = dv & ~unrooted_v & ~MASK_UNUSED;
       while (m_rest) {
         Tmask b = m_rest & (~m_rest + 1);
         m_rest &= m_rest - 1;
-        l_rest.push_back(b);
+        l_rest[n_rest++] = b;
       }
-      std::stable_sort(l_rest.begin(), l_rest.end(),
+      std::stable_sort(l_rest.begin(), l_rest.begin() + n_rest,
                        [&](Tmask x, Tmask y) -> bool {
                          bool ax = (adj_unsat & x) != 0;
                          bool ay = (adj_unsat & y) != 0;
@@ -1207,27 +1243,20 @@ struct MinorCSP {
                                 csize[std::countr_zero(y)];
                        });
       if (value_order == 0) {
-        for (auto &b : l_rest)
-          l_val.push_back(b);
+        for (size_t i = 0; i < n_rest; i++)
+          children.push_back({v, l_rest[i], false});
       } else {
-        for (auto &b : l_rest)
-          if (adj_unsat & b)
-            l_val.push_back(b);
+        for (size_t i = 0; i < n_rest; i++)
+          if (adj_unsat & l_rest[i])
+            children.push_back({v, l_rest[i], false});
         push_bits(unrooted_v);
-        for (auto &b : l_rest)
-          if ((adj_unsat & b) == 0)
-            l_val.push_back(b);
+        for (size_t i = 0; i < n_rest; i++)
+          if ((adj_unsat & l_rest[i]) == 0)
+            children.push_back({v, l_rest[i], false});
       }
       if (dv & MASK_UNUSED)
-        l_val.push_back(MASK_UNUSED);
-      for (auto &b : l_val) {
-        std::vector<Tmask> D2 = D;
-        D2[v] = b;
-        std::optional<std::vector<size_t>> opt = search(D2);
-        if (opt || aborted)
-          return opt;
-      }
-      return {};
+        children.push_back({v, MASK_UNUSED, false});
+      return 2;
     }
     // Choice 2: a class without any vertex. We choose its minimal vertex.
     // If all the vertices are used, we instead branch on the first undecided
@@ -1257,24 +1286,10 @@ struct MinorCSP {
         }
       }
       Tmask b = bit(best_h);
-      for (size_t r = 0; r < n; r++) {
-        if ((D[r] & b) == 0)
-          continue;
-        std::vector<Tmask> D2 = D;
-        D2[r] = b;
-        bool ok = true;
-        for (size_t v = 0; v < r; v++) {
-          D2[v] &= ~b;
-          if (D2[v] == 0)
-            ok = false;
-        }
-        if (!ok)
-          break; // a vertex before r has to be in B_h, so larger r fail too.
-        std::optional<std::vector<size_t>> opt = search(D2);
-        if (opt || aborted)
-          return opt;
-      }
-      return {};
+      for (size_t r = 0; r < n; r++)
+        if (D[r] & b)
+          children.push_back({r, b, true});
+      return 2;
     }
     // Choice 3: the first undecided vertex.
     for (size_t v = 0; v < n; v++) {
@@ -1284,23 +1299,73 @@ struct MinorCSP {
       while (m) {
         Tmask b = m & (~m + 1);
         m &= m - 1;
-        std::vector<Tmask> D2 = D;
-        D2[v] = b;
-        std::optional<std::vector<size_t>> opt = search(D2);
-        if (opt || aborted)
-          return opt;
+        children.push_back({v, b, false});
       }
-      return {};
+      return 2;
     }
-    return {};
+    return 0;
   }
 
-  std::optional<std::vector<size_t>> solve() {
-    stats.n_csp++;
-    Tmask all_cls = (k == 64) ? ~Tmask(0) : (bit(k) - 1);
-    Tmask init = allow_unused ? (all_cls | MASK_UNUSED) : all_cls;
-    std::vector<Tmask> D(n, init);
-    return search(D);
+  // Runs the search until it is finished (then finished = true and result
+  // is the model, if any) or until n_local >= node_budget. The search can
+  // be resumed by calling run again with a larger budget: since it is
+  // deterministic, this is equivalent to a restart with the larger budget,
+  // without redoing the nodes already explored.
+  void run() {
+    if (finished)
+      return;
+    if (!started) {
+      started = true;
+      stats.n_csp++;
+      lab_work.resize(n);
+      csize.resize(k);
+      Tmask all_cls = (k == 64) ? ~Tmask(0) : (bit(k) - 1);
+      Tmask init = allow_unused ? (all_cls | MASK_UNUSED) : all_cls;
+      Frame root{std::vector<Tmask>(n, init), {}, 0};
+      int ret = expand(root.D, root.children);
+      if (ret != 2) {
+        finished = true;
+        return;
+      }
+      stack.push_back(std::move(root));
+    }
+    std::vector<Tmask> D2;
+    std::vector<Child> children;
+    while (!stack.empty()) {
+      if (n_local >= node_budget)
+        return;
+      Frame &f = stack.back();
+      if (f.idx == f.children.size()) {
+        stack.pop_back();
+        continue;
+      }
+      Child c = f.children[f.idx++];
+      D2 = f.D;
+      D2[c.v] = c.b;
+      if (c.clear_before) {
+        bool ok = true;
+        for (size_t v = 0; v < c.v; v++) {
+          D2[v] &= ~c.b;
+          if (D2[v] == 0)
+            ok = false;
+        }
+        if (!ok) {
+          // a vertex before c.v has to be in B_h, so the later children
+          // fail too.
+          f.idx = f.children.size();
+          continue;
+        }
+      }
+      int ret = expand(D2, children);
+      if (ret == 1) {
+        finished = true;
+        stack.clear();
+        return;
+      }
+      if (ret == 2)
+        stack.push_back(Frame{D2, children, 0});
+    }
+    finished = true;
   }
 };
 
@@ -1865,31 +1930,34 @@ find_model_rec(SimpleGraph const &G, MinorTarget const &T, MinorStats &stats,
         }
   }
   SimpleGraph G_ord = induced_subgraph(G, order);
-  // Restarts: no value ordering is good for all the cases (starting new
+  // Portfolio: no value ordering is good for all the cases (starting new
   // branch sets first is good for complete graphs H, growing the existing
   // ones first is good for K_5 - e in grids). So both orderings are run
-  // alternately, with node budgets B and B/4, B being multiplied by 4 at
-  // each round. Each run is complete, so the first one that is not aborted
-  // gives the answer.
+  // alternately, up to B and B/4 nodes, B being multiplied by 4 at each
+  // round. Each search is complete, so the first one that finishes gives
+  // the answer. The searches are suspended and resumed, not restarted, so
+  // no node is explored twice by the same ordering.
   std::optional<std::vector<size_t>> opt;
+  MinorCSP csp0(G_ord, T, stats, allow_unused);
+  MinorCSP csp1(G_ord, T, stats, allow_unused);
+  csp0.value_order = 0;
+  csp1.value_order = 1;
   size_t budget = 10000;
   while (true) {
-    bool finished = false;
-    for (int value_order : {0, 1}) {
-      MinorCSP csp(G_ord, T, stats, allow_unused);
-      csp.value_order = value_order;
-      // The second ordering gets a smaller budget, so that the overhead on
-      // the cases without minor (where both runs are useless until the last
-      // one) is limited.
-      csp.node_budget = (value_order == 0) ? budget : budget / 4;
-      opt = csp.solve();
-      if (!csp.aborted) {
-        finished = true;
-        break;
-      }
-    }
-    if (finished)
+    csp0.node_budget = budget;
+    csp0.run();
+    if (csp0.finished) {
+      opt = csp0.result;
       break;
+    }
+    // The second ordering gets a smaller budget, so that the overhead on
+    // the cases without minor (where it explores the same tree) is limited.
+    csp1.node_budget = budget / 4;
+    csp1.run();
+    if (csp1.finished) {
+      opt = csp1.result;
+      break;
+    }
     budget *= 4;
   }
   if (!opt)
@@ -2070,8 +2138,19 @@ disjoint_fan(SimpleGraph const &G, size_t src,
     return l_path;
   size_t n_node = 2 * n + 1;
   size_t sink = 2 * n;
-  std::vector<size_t> head, next, first(n_node, MINOR_UNUSED);
-  std::vector<uint8_t> cap;
+  // Work arrays, reused between the calls (this function is called at
+  // every node of the topological search).
+  struct FanWork {
+    std::vector<size_t> head, next, first, pred, queue;
+    std::vector<uint8_t> cap, is_target;
+  };
+  static thread_local FanWork ws;
+  std::vector<size_t> &head = ws.head, &next = ws.next, &first = ws.first;
+  std::vector<uint8_t> &cap = ws.cap;
+  head.clear();
+  next.clear();
+  cap.clear();
+  first.assign(n_node, MINOR_UNUSED);
   auto add_arc = [&](size_t a, size_t b) -> void {
     head.push_back(b);
     cap.push_back(1);
@@ -2082,7 +2161,8 @@ disjoint_fan(SimpleGraph const &G, size_t src,
     next.push_back(first[b]);
     first[b] = head.size() - 1;
   };
-  std::vector<uint8_t> is_target(n, 0);
+  std::vector<uint8_t> &is_target = ws.is_target;
+  is_target.assign(n, 0);
   for (auto &t : l_target)
     is_target[t] = 1;
   // node 2v: entry of v, node 2v+1: exit of v
@@ -2099,8 +2179,9 @@ disjoint_fan(SimpleGraph const &G, size_t src,
         add_arc(2 * v + 1, 2 * u);
   }
   size_t s_node = 2 * src + 1;
-  std::vector<size_t> pred(n_node);
-  std::vector<size_t> queue;
+  std::vector<size_t> &pred = ws.pred;
+  pred.resize(n_node);
+  std::vector<size_t> &queue = ws.queue;
   for (size_t flow = 0; flow < need; flow++) {
     std::fill(pred.begin(), pred.end(), MINOR_UNUSED);
     queue.clear();
@@ -2538,6 +2619,7 @@ struct TopoSearch {
   }
 
   // Phase A pruning.
+  std::vector<size_t> l_target_work;
   bool branch_ok(size_t h) {
     if (!fan_ok(MINOR_UNUSED))
       return false;
@@ -2551,7 +2633,8 @@ struct TopoSearch {
     for (size_t h1 = 0; h1 < k; h1++) {
       if (branch[h1] == MINOR_UNUSED)
         continue;
-      std::vector<size_t> l_target;
+      std::vector<size_t> &l_target = l_target_work;
+      l_target.clear();
       for (auto &h2 : T.H.adj[h1])
         if (branch[h2] != MINOR_UNUSED)
           l_target.push_back(branch[h2]);
