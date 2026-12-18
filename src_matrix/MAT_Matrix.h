@@ -7,6 +7,7 @@
 #include "MAT_MatrixRankmat.h"
 #include "MAT_MatrixInverse.h"
 #include "MAT_MatrixDeterminant.h"
+#include "MAT_MatrixPfaffian.h"
 #include "MAT_MatrixSolutionMat.h"
 #include "MAT_MatrixProjection.h"
 #include "MAT_MatrixNullspace.h"

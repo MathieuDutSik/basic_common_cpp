@@ -46,6 +46,9 @@ jobs:
     - name: Test_AdjugateDeterminant
       run: ./CI_tests/AdjugateDeterminant/run_test.sh
 
+    - name: Test_Pfaffian
+      run: ./CI_tests/Pfaffian/run_test.sh
+
     - name: Test_MatrixFunctionality
       run: ./CI_tests/MatrixFunctionality/run_test.sh
 

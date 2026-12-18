@@ -196,6 +196,53 @@ int main() {
           "division-free det t*I3 = t^3 (corank-3 Berkowitz residual)");
   }
 
+  // Pfaffian over jets: a 4x4 skew matrix with all the entries above the
+  // diagonal equal to t is O(t), so PfaffianMat has no unit pivot and the
+  // whole matrix is the division-free residual: Pf = t^2.
+  {
+    constexpr int Nd = 3;
+    using JT = jet<T, Nd>;
+    JT t = JT::var();
+    MyMatrix<JT> M(4, 4);
+    for (int i = 0; i < 4; i++)
+      for (int j = 0; j < 4; j++)
+        M(i, j) = (i < j) ? t : ((i > j) ? JT(0) - t : JT(0));
+    JT pf = PfaffianMat(M);
+    check(pf[0] == T(0) && pf[1] == T(0) && pf[2] == T(1) && pf[3] == T(0),
+          "Pfaffian of the all-t 4x4 skew matrix = t^2");
+  }
+
+  // Pfaffian over jets, mixing unit entries and zero divisors: the unit
+  // pivot elimination, the division-free algorithm and the combinatorial sum
+  // agree, and Pf^2 = det.
+  {
+    constexpr int Nd = 3;
+    using JT = jet<T, Nd>;
+    JT t = JT::var();
+    bool ok = true;
+    for (int seed = 0; seed < 60 && ok; seed++) {
+      int nn = 2 + 2 * (seed % 4);
+      MyMatrix<JT> M(nn, nn);
+      for (int i = 0; i < nn; i++) {
+        M(i, i) = JT(0);
+        for (int j = i + 1; j < nn; j++) {
+          int h = (i * 13 + j * 7 + seed * 29) % 17;
+          // Constant term zero for most entries when seed is odd.
+          int c0 = (seed % 2 == 1 && h % 3 != 0) ? 0 : (h % 5) - 2;
+          JT x = JT(c0) + JT((h % 7) - 3) * t + JT((h % 3) - 1) * t * t;
+          M(i, j) = x;
+          M(j, i) = JT(0) - x;
+        }
+      }
+      JT pf = PfaffianMat(M);
+      if (pf != PfaffianMatCombinatorial(M) ||
+          pf != PfaffianMatDivisionFree(M) || pf * pf != DeterminantMat(M))
+        ok = false;
+    }
+    check(ok, "Pfaffian over jets: unit pivots == division-free == "
+              "combinatorial, Pf^2 == det");
+  }
+
   if (n_error == 0)
     std::cerr << "All jet_number tests passed.\n";
   else
