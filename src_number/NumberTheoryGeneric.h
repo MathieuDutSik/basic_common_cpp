@@ -255,6 +255,9 @@ T chinese_remainder_theorem(std::vector<T> const &a, std::vector<T> const &m) {
     }
 #endif
     m_prod *= m[i];
+    // Keep x in [0, m_prod): the callers (e.g. DeterminantMatHadamard)
+    // expect the reduced residue, and the coefficients do not grow.
+    x = ResInt(x, m_prod);
   }
 #ifdef SANITY_CHECK_NB_THEORY_GENERIC
   for (size_t i = 0; i < siz; i++) {
