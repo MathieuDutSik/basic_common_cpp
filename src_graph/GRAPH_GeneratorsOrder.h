@@ -3,7 +3,9 @@
 #define SRC_GRAPH_GRAPH_GENERATORSORDER_H_
 
 // clang-format off
+#include "TypeConversion.h"
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <utility>
 #include <vector>
@@ -36,7 +38,8 @@ template <typename Tint, typename TidxG>
 Tint GetGraphGroupOrder(GraphGeneratorsOrder<TidxG> const &x) {
   Tint order(1);
   for (auto &[k, m] : x.order_factors) {
-    Tint k_t(k);
+    Tint k_t = UniversalScalarConversion<Tint, uint64_t>(
+        static_cast<uint64_t>(k));
     for (size_t i = 0; i < m; i++)
       order *= k_t;
   }

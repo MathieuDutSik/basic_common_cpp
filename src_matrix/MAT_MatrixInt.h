@@ -3169,7 +3169,8 @@ Kernel_ComputeTranslationClasses(MyMatrix<T> const &M) {
   }
 #ifdef SANITY_CHECK_MATRIX_INT
   T det = T_abs(DeterminantMat(M));
-  T n_class = ListClasses.size();
+  T n_class = UniversalScalarConversion<T, uint64_t>(
+      static_cast<uint64_t>(ListClasses.size()));
   if (det != n_class) {
     std::cerr << "The determinant det=" << det
               << " does not coincide with the number of classes =" << n_class
