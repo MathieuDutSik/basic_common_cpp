@@ -10,7 +10,6 @@
 #include <iostream>
 #include <limits>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <type_traits>
 // clang-format on
@@ -22,14 +21,14 @@
   residues modulo prime powers q^k. They are kept in machine integers, as
   they are the inner loops of the listings, but the code using them never
   multiplies or adds them directly: every operation below takes residues
-  in [0, m) for a modulus 1 <= m <= kMaxResidueModulus and returns one,
-  the products going through __int128, so that no operation can overflow.
+  in [0, m) for any modulus 1 <= m < 2^64 and returns one, the sums being
+  formed without overflow and the products and the extended Euclid
+  algorithm going through __int128.
 
-  The size is checked in one place only, where a modulus is created:
-  ResidueModulusOf (from an unbounded integer) and ResiduePrimePower (p^k)
-  stop with an error beyond kMaxResidueModulus. With m <= 2^62, a + b < m
-  + m <= 2^63 fits, and 2 m (the modulus of a quadratic form on a module of
-  exponent m / 2) is a valid modulus when m <= 2^61.
+  A modulus comes from an unbounded integer by UniversalScalarConversion<
+  T_small_prime, Tint>, which is a ConversionError beyond 2^64, and from
+  ResiduePrimePower (p^k), an error beyond 2^64. A residue goes back to a
+  signed integer by ResToSigned, a ConversionError beyond 2^63.
  */
 
 // A small prime, and a residue modulo a word-sized modulus (a prime or a
@@ -40,44 +39,26 @@
 using T_small_prime = uint64_t;
 using T_residue = uint64_t;
 
-T_residue const kMaxResidueModulus = T_residue(1) << 62;
-
-[[noreturn]] inline void ResidueModulusTooLarge(std::string const &what) {
-  std::cerr << "RESIDUE: the modulus " << what << " exceeds 2^62\n";
-  throw TerminalException{1};
-}
+T_residue const kMaxResidueModulus = std::numeric_limits<T_residue>::max();
 
 // p^k as a modulus, p >= 2, k >= 0.
 inline T_residue ResiduePrimePower(T_small_prime p, int k) {
   T_residue res = 1;
   for (int i = 0; i < k; i++) {
     if (res > kMaxResidueModulus / p) {
-      ResidueModulusTooLarge(std::to_string(p) + "^" + std::to_string(k));
+      std::cerr << "RESIDUE: the modulus " << p << "^" << k
+                << " exceeds 2^64\n";
+      throw TerminalException{1};
     }
     res *= p;
   }
   return res;
 }
 
-// An unbounded positive integer as a modulus.
-template <typename Tint> T_residue ResidueModulusOf(Tint const &m) {
-  Tint max_T = UniversalScalarConversion<Tint, uint64_t>(kMaxResidueModulus);
-  if (m < Tint(1)) {
-    std::cerr << "RESIDUE: the modulus " << m << " is not positive\n";
-    throw TerminalException{1};
-  }
-  if (m > max_T) {
-    std::ostringstream os;
-    os << m;
-    ResidueModulusTooLarge(os.str());
-  }
-  return UniversalScalarConversion<uint64_t, Tint>(m);
-}
-
 // a mod m in [0, m) for a signed machine integer a.
 inline T_residue ResModSigned(int64_t a, T_residue m) {
-  int64_t m_s = static_cast<int64_t>(m);
-  int64_t r = a % m_s;
+  __int128 m_s = static_cast<__int128>(m);
+  __int128 r = static_cast<__int128>(a) % m_s;
   return static_cast<T_residue>((r < 0) ? r + m_s : r);
 }
 
@@ -91,13 +72,15 @@ template <typename Tint> T_residue ResModOf(Tint const &x, T_residue m) {
   return UniversalScalarConversion<uint64_t, Tint>(r);
 }
 
-// a residue as a signed machine integer, in [0, m), m <= 2^62
-inline int64_t ResToSigned(T_residue a) { return static_cast<int64_t>(a); }
+// a residue as a signed machine integer, a ConversionError beyond 2^63
+inline int64_t ResToSigned(T_residue a) {
+  return UniversalScalarConversion<int64_t, T_residue>(a);
+}
 
-// The operations on residues a, b in [0, m).
+// The operations on residues a, b in [0, m). a + b >= m iff a >= m - b, so
+// that the sum is not formed when it could exceed 2^64.
 inline T_residue ResAdd(T_residue a, T_residue b, T_residue m) {
-  T_residue s = a + b;
-  return (s >= m) ? s - m : s;
+  return (a >= m - b) ? a - (m - b) : a + b;
 }
 
 inline T_residue ResSub(T_residue a, T_residue b, T_residue m) {
@@ -128,16 +111,17 @@ inline T_residue ResPow(T_residue a, uint64_t e, T_residue m) {
 }
 
 // The inverse of a modulo m, an error when a is not invertible. The
-// coefficients of the extended Euclid algorithm are bounded by m <= 2^62.
+// coefficients of the extended Euclid algorithm are bounded by m < 2^64 in
+// absolute value, and q s1 by 2 m, so they fit in __int128.
 inline T_residue ResInv(T_residue a, T_residue m) {
-  int64_t r0 = static_cast<int64_t>(m), r1 = static_cast<int64_t>(a % m);
-  int64_t s0 = 0, s1 = 1;
+  __int128 r0 = static_cast<__int128>(m), r1 = static_cast<__int128>(a % m);
+  __int128 s0 = 0, s1 = 1;
   while (r1 != 0) {
-    int64_t q = r0 / r1;
-    int64_t r2 = r0 - q * r1;
+    __int128 q = r0 / r1;
+    __int128 r2 = r0 - q * r1;
     r0 = r1;
     r1 = r2;
-    int64_t s2 = s0 - q * s1;
+    __int128 s2 = s0 - q * s1;
     s0 = s1;
     s1 = s2;
   }
@@ -145,7 +129,9 @@ inline T_residue ResInv(T_residue a, T_residue m) {
     std::cerr << "RESIDUE: " << a << " is not invertible modulo " << m << "\n";
     throw TerminalException{1};
   }
-  return ResModSigned(s0, m);
+  __int128 m_s = static_cast<__int128>(m);
+  __int128 r = s0 % m_s;
+  return static_cast<T_residue>((r < 0) ? r + m_s : r);
 }
 
 // The least quadratic non-residue modulo the odd prime p, by Euler's
@@ -205,10 +191,9 @@ inline std::optional<T_residue> ResSqrtPrime(T_residue a, T_residue p) {
   return r;
 }
 
-// The Legendre symbol of a residue a modulo the prime p.
+// The Legendre symbol of a residue a modulo the prime p, p < 2^63.
 inline int ResKronecker(T_residue a, T_small_prime p) {
-  return kronecker_symbol<int64_t>(static_cast<int64_t>(a),
-                                   static_cast<int64_t>(p));
+  return kronecker_symbol<int64_t>(ResToSigned(a), ResToSigned(p));
 }
 
 // v_p(x) of a residue modulo p^K, K for x = 0.

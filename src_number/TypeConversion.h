@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 #include <optional>
+#include <string>
 // clang-format on
 
 // All the definitions of special fields are in other include.
@@ -24,6 +25,27 @@
 //
 // UniversalScalarConversion and TYPE_CONVERSION
 //
+
+/*
+  A machine integer as a machine integer of another type: a value out of
+  the range of Tout is a ConversionException, never a truncated or wrapped
+  value (std::in_range compares the values, whatever the signs).
+ */
+template <typename T>
+concept CheckedMachineInteger =
+    std::is_integral_v<T> && !std::is_same_v<T, bool> &&
+    !std::is_same_v<T, char> && !std::is_same_v<T, wchar_t> &&
+    !std::is_same_v<T, char8_t> && !std::is_same_v<T, char16_t> &&
+    !std::is_same_v<T, char32_t>;
+
+template <CheckedMachineInteger Tout, CheckedMachineInteger Tin>
+inline void CheckedIntegerConversion(Tin const &a, Tout &out) {
+  if (!std::in_range<Tout>(a)) {
+    throw ConversionException{"value=" + std::to_string(a) +
+                              " does not fit in the destination integer type"};
+  }
+  out = static_cast<Tout>(a);
+}
 
 // Conversion from double
 inline void TYPE_CONVERSION(stc<double> const &a1, double &a2) { a2 = a1.val; }
@@ -67,7 +89,7 @@ inline void TYPE_CONVERSION(stc<int8_t> const &a1, double &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<int8_t> const &a1, uint8_t &a2) {
-  a2 = static_cast<uint8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int8_t> const &a1, int8_t &a2) {
@@ -75,27 +97,27 @@ inline void TYPE_CONVERSION(stc<int8_t> const &a1, int8_t &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<int8_t> const &a1, uint16_t &a2) {
-  a2 = static_cast<uint16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int8_t> const &a1, int16_t &a2) {
-  a2 = static_cast<int16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int8_t> const &a1, uint32_t &a2) {
-  a2 = static_cast<uint32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int8_t> const &a1, int32_t &a2) {
-  a2 = static_cast<int32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int8_t> const &a1, uint64_t &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int8_t> const &a1, int64_t &a2) {
-  a2 = static_cast<int64_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 // Conversion from uint8_t
@@ -109,31 +131,31 @@ inline void TYPE_CONVERSION(stc<uint8_t> const &a1, uint8_t &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<uint8_t> const &a1, int8_t &a2) {
-  a2 = static_cast<int8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint8_t> const &a1, uint16_t &a2) {
-  a2 = static_cast<uint16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint8_t> const &a1, int16_t &a2) {
-  a2 = static_cast<int16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint8_t> const &a1, uint32_t &a2) {
-  a2 = static_cast<uint32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint8_t> const &a1, int32_t &a2) {
-  a2 = static_cast<int32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint8_t> const &a1, uint64_t &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint8_t> const &a1, int64_t &a2) {
-  a2 = static_cast<int64_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 // Conversion from int16_t
@@ -143,15 +165,15 @@ inline void TYPE_CONVERSION(stc<int16_t> const &a1, double &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<int16_t> const &a1, uint8_t &a2) {
-  a2 = static_cast<uint8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int16_t> const &a1, int8_t &a2) {
-  a2 = static_cast<int8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int16_t> const &a1, uint16_t &a2) {
-  a2 = static_cast<uint16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int16_t> const &a1, int16_t &a2) {
@@ -159,19 +181,19 @@ inline void TYPE_CONVERSION(stc<int16_t> const &a1, int16_t &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<int16_t> const &a1, uint32_t &a2) {
-  a2 = static_cast<uint32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int16_t> const &a1, int32_t &a2) {
-  a2 = static_cast<int32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int16_t> const &a1, uint64_t &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int16_t> const &a1, int64_t &a2) {
-  a2 = static_cast<int64_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 // Conversion from uint16_t
@@ -181,11 +203,11 @@ inline void TYPE_CONVERSION(stc<uint16_t> const &a1, double &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<uint16_t> const &a1, uint8_t &a2) {
-  a2 = static_cast<uint8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint16_t> const &a1, int8_t &a2) {
-  a2 = static_cast<int8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint16_t> const &a1, uint16_t &a2) {
@@ -193,23 +215,23 @@ inline void TYPE_CONVERSION(stc<uint16_t> const &a1, uint16_t &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<uint16_t> const &a1, int16_t &a2) {
-  a2 = static_cast<int16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint16_t> const &a1, uint32_t &a2) {
-  a2 = static_cast<uint32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint16_t> const &a1, int32_t &a2) {
-  a2 = static_cast<int32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint16_t> const &a1, uint64_t &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint16_t> const &a1, int64_t &a2) {
-  a2 = static_cast<int64_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 // Conversion from int32_t
@@ -219,23 +241,23 @@ inline void TYPE_CONVERSION(stc<int32_t> const &a1, double &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<int32_t> const &a1, uint8_t &a2) {
-  a2 = static_cast<uint8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int32_t> const &a1, int8_t &a2) {
-  a2 = static_cast<int8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int32_t> const &a1, uint16_t &a2) {
-  a2 = static_cast<uint16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int32_t> const &a1, int16_t &a2) {
-  a2 = static_cast<int16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int32_t> const &a1, uint32_t &a2) {
-  a2 = static_cast<uint32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int32_t> const &a1, int32_t &a2) {
@@ -243,11 +265,11 @@ inline void TYPE_CONVERSION(stc<int32_t> const &a1, int32_t &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<int32_t> const &a1, uint64_t &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int32_t> const &a1, int64_t &a2) {
-  a2 = static_cast<int64_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 // Conversion from uint32_t
@@ -257,19 +279,19 @@ inline void TYPE_CONVERSION(stc<uint32_t> const &a1, double &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<uint32_t> const &a1, uint8_t &a2) {
-  a2 = static_cast<uint8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint32_t> const &a1, int8_t &a2) {
-  a2 = static_cast<int8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint32_t> const &a1, uint16_t &a2) {
-  a2 = static_cast<uint16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint32_t> const &a1, int16_t &a2) {
-  a2 = static_cast<int16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint32_t> const &a1, uint32_t &a2) {
@@ -277,15 +299,15 @@ inline void TYPE_CONVERSION(stc<uint32_t> const &a1, uint32_t &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<uint32_t> const &a1, int32_t &a2) {
-  a2 = static_cast<int32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint32_t> const &a1, uint64_t &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint32_t> const &a1, int64_t &a2) {
-  a2 = static_cast<int64_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 // Conversion from int64_t
@@ -295,31 +317,31 @@ inline void TYPE_CONVERSION(stc<int64_t> const &a1, double &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<int64_t> const &a1, uint8_t &a2) {
-  a2 = static_cast<uint8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int64_t> const &a1, int8_t &a2) {
-  a2 = static_cast<int8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int64_t> const &a1, uint16_t &a2) {
-  a2 = static_cast<uint16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int64_t> const &a1, int16_t &a2) {
-  a2 = static_cast<int16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int64_t> const &a1, uint32_t &a2) {
-  a2 = static_cast<uint32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int64_t> const &a1, int32_t &a2) {
-  a2 = static_cast<int32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int64_t> const &a1, uint64_t &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<int64_t> const &a1, int64_t &a2) {
@@ -333,27 +355,27 @@ inline void TYPE_CONVERSION(stc<uint64_t> const &a1, double &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<uint64_t> const &a1, uint8_t &a2) {
-  a2 = static_cast<uint8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint64_t> const &a1, int8_t &a2) {
-  a2 = static_cast<int8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint64_t> const &a1, uint16_t &a2) {
-  a2 = static_cast<uint16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint64_t> const &a1, int16_t &a2) {
-  a2 = static_cast<int16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint64_t> const &a1, uint32_t &a2) {
-  a2 = static_cast<uint32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint64_t> const &a1, int32_t &a2) {
-  a2 = static_cast<int32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 inline void TYPE_CONVERSION(stc<uint64_t> const &a1, uint64_t &a2) {
@@ -361,7 +383,7 @@ inline void TYPE_CONVERSION(stc<uint64_t> const &a1, uint64_t &a2) {
 }
 
 inline void TYPE_CONVERSION(stc<uint64_t> const &a1, int64_t &a2) {
-  a2 = static_cast<int64_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 // size_t conversions, only when size_t is distinct from both uint64_t and
@@ -382,7 +404,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<int8_t> const &a1, T &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -390,7 +412,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<uint8_t> const &a1, T &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -398,7 +420,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<int16_t> const &a1, T &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -406,7 +428,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<uint16_t> const &a1, T &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -414,7 +436,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<int32_t> const &a1, T &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -422,7 +444,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<uint32_t> const &a1, T &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -430,7 +452,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<int64_t> const &a1, T &a2) {
-  a2 = a1.val;
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -446,7 +468,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<T> const &a1, uint8_t &a2) {
-  a2 = static_cast<uint8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -454,7 +476,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<T> const &a1, int8_t &a2) {
-  a2 = static_cast<int8_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -462,7 +484,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<T> const &a1, uint16_t &a2) {
-  a2 = static_cast<uint16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -470,7 +492,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<T> const &a1, int16_t &a2) {
-  a2 = static_cast<int16_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -478,7 +500,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<T> const &a1, uint32_t &a2) {
-  a2 = static_cast<uint32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -486,7 +508,7 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<T> const &a1, int32_t &a2) {
-  a2 = static_cast<int32_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 template <typename T>
@@ -502,14 +524,16 @@ template <typename T>
             && !std::is_same_v<size_t, uint64_t>
             && !std::is_same_v<size_t, uint32_t>)
 inline void TYPE_CONVERSION(stc<T> const &a1, int64_t &a2) {
-  a2 = static_cast<int64_t>(a1.val);
+  CheckedIntegerConversion(a1.val, a2);
 }
 
 /*
   Three tiers: the identity conversion is free, an arithmetic pair without a
-  dedicated TYPE_CONVERSION overload is a plain cast, and everything else
-  goes through TYPE_CONVERSION as before. A dedicated overload always wins
-  over the cast, so any pair with checking semantics keeps them.
+  dedicated TYPE_CONVERSION overload is a cast (checked for the range when
+  both are machine integers), and everything else goes through
+  TYPE_CONVERSION as before. A dedicated overload always wins over the
+  cast, so any pair with checking semantics keeps them. A value that does
+  not fit is a ConversionError.
  */
 template <typename T1, typename T2> T1 UniversalScalarConversion(T2 const &a) {
   if constexpr (std::is_same_v<T1, T2>) {
@@ -518,6 +542,13 @@ template <typename T1, typename T2> T1 UniversalScalarConversion(T2 const &a) {
                          TYPE_CONVERSION(x, y);
                        } && std::is_arithmetic_v<T1> &&
                        std::is_arithmetic_v<T2>) {
+    if constexpr (CheckedMachineInteger<T1> && CheckedMachineInteger<T2>) {
+      if (!std::in_range<T1>(a)) {
+        std::cerr << "ConversionError e=value=" << a
+                  << " does not fit in the destination integer type\n";
+        throw TerminalException{1};
+      }
+    }
     return static_cast<T1>(a);
   } else {
     T1 ret;
