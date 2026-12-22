@@ -23,12 +23,20 @@
 
 using boost::safe_numerics::checked_result;
 
+// The overflows are caught by the callers (fallback to a wider type), so they
+// are reported only when debugging.
+#ifdef DEBUG
+# define DEBUG_SAFETY_INTEGER_OVERFLOW
+#endif
+
 inline int64_t safe_add_int64(int64_t a, int64_t b) {
   checked_result<int64_t> r =
       boost::safe_numerics::checked::add<int64_t>(a, b);
   if (r.exception()) {
+#ifdef DEBUG_SAFETY_INTEGER_OVERFLOW
     std::cerr << "Overflow in SafeInt64 addition a=" << a << " b=" << b
               << "\n";
+#endif
     throw SafeIntException{1};
   }
   return r;
@@ -38,8 +46,10 @@ inline int64_t safe_subtract_int64(int64_t a, int64_t b) {
   checked_result<int64_t> r =
       boost::safe_numerics::checked::subtract<int64_t>(a, b);
   if (r.exception()) {
+#ifdef DEBUG_SAFETY_INTEGER_OVERFLOW
     std::cerr << "Overflow in SafeInt64 subtraction a=" << a << " b=" << b
               << "\n";
+#endif
     throw SafeIntException{1};
   }
   return r;
@@ -49,8 +59,10 @@ inline int64_t safe_multiply_int64(int64_t a, int64_t b) {
   checked_result<int64_t> r =
       boost::safe_numerics::checked::multiply<int64_t>(a, b);
   if (r.exception()) {
+#ifdef DEBUG_SAFETY_INTEGER_OVERFLOW
     std::cerr << "Overflow in SafeInt64 multiplication a=" << a << " b=" << b
               << "\n";
+#endif
     throw SafeIntException{1};
   }
   return r;
