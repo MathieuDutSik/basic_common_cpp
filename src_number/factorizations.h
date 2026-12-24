@@ -4,8 +4,11 @@
 
 // clang-format off
 #include "TemplateTraits.h"
+#include "ResidueArithmetic.h"
 #include <algorithm>
+#include <limits>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 // clang-format on
@@ -79,20 +82,136 @@ template <typename T> bool successive_division_isprime(T const &N) {
   return true;
 }
 
+/*
+  The Miller-Rabin test of N > 0 with the first 13 primes 2, ..., 41 as
+  bases. A base a is a witness that N is composite when N - 1 = 2^s d with
+  d odd, a^d != 1 and a^(2^r d) != -1 modulo N for 0 <= r < s; a prime has
+  no witness. With these 13 bases there is no composite N without witness
+  below 3317044064679887385961981 (about 3.3 10^24, 2^81.4), see
+  J. Sorenson and J. Webster, Strong pseudoprimes to twelve prime bases,
+  Math. Comp. 86 (2017), 985-1003, Section 1, the value psi_13. So:
+  - false: N is composite (or N = 1), always exact.
+  - true: N is prime, exact below that bound.
+  - nothing: N above the bound has no witness among the bases, which a
+    prime never has and a composite very seldom.
+  Below 2^63 the powers are computed with ResPow on T_residue (products
+  through __int128), above it in the arithmetic of T, which then holds
+  integers beyond 2^63.
+ */
+inline bool MillerRabinWitness_u64(T_residue n, T_residue d, int s,
+                                   T_residue a) {
+  T_residue x = ResPow(a % n, d, n);
+  if (x == 1 || x == n - 1) {
+    return false;
+  }
+  for (int r = 1; r < s; r++) {
+    x = ResMul(x, x, n);
+    if (x == n - 1) {
+      return false;
+    }
+  }
+  return true;
+}
+
+template <typename T>
+bool MillerRabinWitness_T(T const &N, T const &d, int s, T const &a) {
+  T one = 1;
+  T Nm1 = N - one;
+  // x = a^d mod N by binary exponentiation
+  T x = one, base = ResInt(a, N), e = d, two = 2;
+  while (e > 0) {
+    if (ResInt(e, two) == one) {
+      T prod = x * base;
+      x = ResInt(prod, N);
+    }
+    T sq = base * base;
+    base = ResInt(sq, N);
+    e = QuoInt(e, two);
+  }
+  if (x == one || x == Nm1) {
+    return false;
+  }
+  for (int r = 1; r < s; r++) {
+    T sq = x * x;
+    x = ResInt(sq, N);
+    if (x == Nm1) {
+      return false;
+    }
+  }
+  return true;
+}
+
+template <typename T> std::optional<bool> MillerRabinPrimality(T const &N) {
+  static_assert(is_implementation_of_Z<T>::value, "Requires T to be a Z ring");
+  static int const bases[13] = {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41};
+  if (N < 2) {
+    return false;
+  }
+  for (int a : bases) {
+    T a_T = a;
+    if (N == a_T) {
+      return true;
+    }
+    if (ResInt(N, a_T) == 0) {
+      return false;
+    }
+  }
+  // N > 41, odd, coprime to the bases
+  T one = 1, two = 2;
+  T d = N - one;
+  int s = 0;
+  while (ResInt(d, two) == 0) {
+    d = QuoInt(d, two);
+    s++;
+  }
+  T int64_max = UniversalScalarConversion<T, int64_t>(
+      std::numeric_limits<int64_t>::max());
+  if (N <= int64_max) {
+    T_residue n = static_cast<T_residue>(UniversalScalarConversion<int64_t, T>(N));
+    T_residue d_u = static_cast<T_residue>(UniversalScalarConversion<int64_t, T>(d));
+    for (int a : bases) {
+      if (MillerRabinWitness_u64(n, d_u, s, static_cast<T_residue>(a))) {
+        return false;
+      }
+    }
+    return true;
+  }
+  for (int a : bases) {
+    if (MillerRabinWitness_T(N, d, s, T(a))) {
+      return false;
+    }
+  }
+  // psi_13 = 3317044064679887385961981 = 3317044064 10^15 + 679887385961981
+  T psi13 = UniversalScalarConversion<T, int64_t>(3317044064) *
+                UniversalScalarConversion<T, int64_t>(1000000000000000) +
+            UniversalScalarConversion<T, int64_t>(679887385961981);
+  if (N < psi13) {
+    return true;
+  }
+  return {};
+}
+
 template <typename T> bool IsPrime(const T &N) {
   static_assert(is_implementation_of_Z<T>::value, "Requires T to be a Z ring");
-  std::pair<bool, T> epair = rho_pollard_factorize(N);
-  if (epair.first) {
-    return false;
-  } else {
-    return successive_division_isprime(N);
+  std::optional<bool> opt = MillerRabinPrimality(N);
+  if (opt) {
+    return *opt;
   }
+  // N beyond psi_13 with no witness: almost surely prime, proved by the
+  // divisions up to its square root
+  return successive_division_isprime(N);
 }
 
 template <typename T> std::vector<T> Kernel_FactorsInt(T const &N) {
   static_assert(is_implementation_of_Z<T>::value, "Requires T to be a Z ring");
   if (N == 1)
     return {};
+  // a prime is returned at once: rho_pollard_factorize on a prime N only
+  // stops when its sequence modulo N cycles, after about sqrt(N) steps
+  std::optional<bool> opt = MillerRabinPrimality(N);
+  if (opt && *opt) {
+    return {N};
+  }
   std::pair<bool, T> epair = rho_pollard_factorize(N);
   if (epair.first) {
     T fact1 = epair.second;
