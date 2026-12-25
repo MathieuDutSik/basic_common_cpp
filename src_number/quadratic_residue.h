@@ -171,12 +171,8 @@ std::optional<T> find_quadratic_residue_prime_power(T const &a_in, T const &p,
   if (a == 0) {
     return T(0);
   }
-  size_t v = 0;
   T u = a;
-  while (ResInt(u, p) == 0) {
-    u = QuoInt(u, p);
-    v++;
-  }
+  size_t v = UniversalScalarConversion<size_t, int>(RemovePrimePower(u, p));
   if (v % 2 == 1) {
     return {};
   }

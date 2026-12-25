@@ -87,14 +87,27 @@ template <typename T> int kronecker_symbol(T const &a, T const &n_in) {
   return result * jacobi_symbol(a, n);
 }
 
-template <typename T> size_t prime_valuation(T const &x, T const &p) {
-  size_t v = 0;
-  T y = x;
-  while (y != 0 && ResInt(y, p) == 0) {
-    y = QuoInt(y, p);
+/*
+  x = p^v u with u prime to p, for x != 0 and p > 1: returns v = v_p(x)
+  and replaces x by u.
+ */
+template <typename T> int RemovePrimePower(T &x, T const &p) {
+  int v = 0;
+  while (ResInt(x, p) == 0) {
+    x = QuoInt(x, p);
     v++;
   }
   return v;
+}
+
+// v_p(x), 0 for x = 0.
+template <typename T> size_t prime_valuation(T const &x, T const &p) {
+  if (x == 0) {
+    return 0;
+  }
+  T y = x;
+  int v = RemovePrimePower(y, p);
+  return static_cast<size_t>(v);
 }
 
 template <typename Tq, typename Tz>

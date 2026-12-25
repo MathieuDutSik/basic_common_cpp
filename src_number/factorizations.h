@@ -161,11 +161,7 @@ template <typename T> std::optional<bool> MillerRabinPrimality(T const &N) {
   // N > 41, odd, coprime to the bases
   T one = 1, two = 2;
   T d = N - one;
-  int s = 0;
-  while (ResInt(d, two) == 0) {
-    d = QuoInt(d, two);
-    s++;
-  }
+  int s = RemovePrimePower(d, two);
   T int64_max = UniversalScalarConversion<T, int64_t>(
       std::numeric_limits<int64_t>::max());
   if (N <= int64_max) {

@@ -160,11 +160,7 @@ inline std::optional<T_residue> ResSqrtPrime(T_residue a, T_residue p) {
     return {};
   }
   T_residue q = p - 1;
-  int s = 0;
-  while (q % 2 == 0) {
-    q /= 2;
-    s++;
-  }
+  int s = RemovePrimePower(q, T_residue(2));
   if (s == 1) {
     return ResPow(a, (p + 1) / 4, p);
   }
@@ -201,12 +197,7 @@ inline int ResValuation(T_residue x, T_small_prime p, int K) {
   if (x == 0) {
     return K;
   }
-  int v = 0;
-  while (x % p == 0) {
-    x /= p;
-    v++;
-  }
-  return v;
+  return RemovePrimePower(x, T_residue(p));
 }
 
 // The residue modulo M of the M-integral rational x.
