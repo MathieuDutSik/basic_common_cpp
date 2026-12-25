@@ -6,10 +6,15 @@
 #include "MAT_Matrix.h"
 #include "ResidueArithmetic.h"
 #include <cstdint>
+#include <iostream>
 #include <optional>
 #include <utility>
 #include <vector>
 // clang-format on
+
+#ifdef SANITY_CHECK
+# define SANITY_CHECK_MATRIX_MOD_PRIME
+#endif
 
 /*
   Linear algebra modulo a prime p <= 2^62 (and the products modulo any
@@ -237,6 +242,144 @@ inline std::optional<ModVector> SolveRowsModP(ModMatrix const &B,
     }
   }
   return {};
+}
+
+/*
+  The determinant modulo the prime p of the square matrix M (entries not
+  necessarily reduced), by Gaussian elimination.
+ */
+inline T_residue DeterminantModP(ModMatrix M, T_residue p) {
+  int n = M.rows();
+#ifdef SANITY_CHECK_MATRIX_MOD_PRIME
+  if (M.cols() != n) {
+    std::cerr << "MODPRIME: DeterminantModP of a non-square matrix\n";
+    throw TerminalException{1};
+  }
+#endif
+  for (int i = 0; i < n; i++) {
+    for (int j = 0; j < n; j++) {
+      M(i, j) %= p;
+    }
+  }
+  T_residue det = 1 % p;
+  for (int col = 0; col < n; col++) {
+    int piv = col;
+    while (piv < n && M(piv, col) == 0) {
+      piv++;
+    }
+    if (piv == n) {
+      return 0;
+    }
+    if (piv != col) {
+      M.row(col).swap(M.row(piv));
+      det = ResNeg(det, p);
+    }
+    det = ResMul(det, M(col, col), p);
+    T_residue inv = ResInv(M(col, col), p);
+    for (int i = col + 1; i < n; i++) {
+      T_residue c = ResMul(M(i, col), inv, p);
+      if (c != 0) {
+        for (int j = col; j < n; j++) {
+          M(i, j) = ResSub(M(i, j), ResMul(c, M(col, j), p), p);
+        }
+      }
+    }
+  }
+  return det;
+}
+
+/*
+  An affine subspace of F_p^n: a particular solution and a basis of the
+  kernel, one row for each free unknown (FreeKernelBasisModP).
+ */
+struct AffineSpaceModP {
+  ModVector part;
+  ModMatrix ker;
+};
+
+// The dimension of the space.
+inline size_t AffineSpaceDimModP(AffineSpaceModP const &sp) {
+  return UniversalScalarConversion<size_t, Eigen::Index>(sp.ker.rows());
+}
+
+// The solutions x modulo the prime p of coef x = rhs, x with coef.cols()
+// coordinates (all of F_p^{n_var} when there is no equation); nothing when
+// the system is inconsistent. The entries need not be reduced.
+inline std::optional<AffineSpaceModP>
+AffineSolutionsModP(ModMatrix const &coef, ModVector const &rhs,
+                    T_residue p) {
+  int n_eq = coef.rows();
+  int n_var = coef.cols();
+#ifdef SANITY_CHECK_MATRIX_MOD_PRIME
+  if (rhs.size() != UniversalScalarConversion<size_t, int>(n_eq)) {
+    std::cerr << "MODPRIME: AffineSolutionsModP, " << n_eq
+              << " equations and " << rhs.size() << " right-hand sides\n";
+    throw TerminalException{1};
+  }
+#endif
+  ModMatrix aug(n_eq, n_var + 1);
+  for (int i = 0; i < n_eq; i++) {
+    for (int v = 0; v < n_var; v++) {
+      aug(i, v) = coef(i, v) % p;
+    }
+    aug(i, n_var) = rhs[UniversalScalarConversion<size_t, int>(i)] % p;
+  }
+  RowSpaceModP rs = ComputeRowSpaceModP(std::move(aug), p);
+  size_t const rhs_col = UniversalScalarConversion<size_t, int>(n_var);
+  AffineSpaceModP sp;
+  sp.part.assign(rhs_col, 0);
+  for (size_t i = 0; i < rs.pivots.size(); i++) {
+    // a pivot in the column of the right-hand side: no solution
+    if (rs.pivots[i] == rhs_col) {
+      return {};
+    }
+    sp.part[rs.pivots[i]] =
+        rs.basis(UniversalScalarConversion<int, size_t>(i), n_var);
+  }
+  sp.ker = FreeKernelBasisModP(rs, n_var, p);
+  return sp;
+}
+
+// The point part + sum_i coef_i ker_i of the space.
+inline ModVector AffineSpacePointModP(AffineSpaceModP const &sp,
+                                      ModVector const &coef, T_residue p) {
+  ModVector x = sp.part;
+  for (int i = 0; i < sp.ker.rows(); i++) {
+    T_residue const cf = coef[UniversalScalarConversion<size_t, int>(i)] % p;
+    if (cf != 0) {
+      for (size_t v = 0; v < x.size(); v++) {
+        x[v] = ResAdd(
+            x[v],
+            ResMul(cf, sp.ker(i, UniversalScalarConversion<int, size_t>(v)), p),
+            p);
+      }
+    }
+  }
+  return x;
+}
+
+// The digits in base p of u, dim of them, as coefficients modulo p.
+inline ModVector DigitsModP(size_t u, size_t dim, T_residue p) {
+  size_t const p_sz = UniversalScalarConversion<size_t, T_residue>(p);
+  ModVector coef(dim);
+  for (auto &cf : coef) {
+    cf = UniversalScalarConversion<T_residue, size_t>(u % p_sz);
+    u /= p_sz;
+  }
+  return coef;
+}
+
+// The next coefficient vector of F_p^dim in the order of DigitsModP;
+// false (and coef back to 0) after the last one.
+inline bool NextCoefficientsModP(ModVector &coef, T_residue p) {
+  for (auto &cf : coef) {
+    if (cf + 1 < p) {
+      cf++;
+      return true;
+    }
+    cf = 0;
+  }
+  return false;
 }
 
 // clang-format off

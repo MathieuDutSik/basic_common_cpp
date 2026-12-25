@@ -198,22 +198,16 @@ int LegendreModQ(Tint const &a, Tq const &q) {
   return jacobi_symbol(a, UniversalScalarConversion<Tint, Tq>(q));
 }
 
-// The smallest prime above q.
+// The smallest prime above q (IsPrime of factorizations.h).
 template <typename T> T NextPrimeAfter(T const &q) {
-  T cand = q + 1;
-  while (true) {
-    bool is_prime = cand >= 2;
-    for (T d(2); d * d <= cand; d += 1) {
-      if (ResInt(cand, d) == 0) {
-        is_prime = false;
-        break;
-      }
-    }
-    if (is_prime) {
-      return cand;
-    }
+  T cand(2);
+  if (q >= cand) {
+    cand = q + 1;
+  }
+  while (!IsPrime(cand)) {
     cand += 1;
   }
+  return cand;
 }
 
 /*
