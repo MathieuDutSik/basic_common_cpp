@@ -6,9 +6,11 @@
 #include "TemplateTraits.h"
 #include "ResidueArithmetic.h"
 #include <algorithm>
+#include <concepts>
 #include <limits>
 #include <map>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vector>
 // clang-format on
@@ -237,8 +239,29 @@ inline std::vector<T> FactorsInt(T const &N) {
   return LFact;
 }
 
+// An unsigned machine integer (a size_t, the order of an object listed
+// in memory): factored as the signed integer of the same width (a fixed
+// width type: on Apple std::make_signed_t<size_t> is long, not int64_t),
+// the conversion being checked (a ConversionError beyond its range).
 template <typename T>
-requires (!is_implementation_of_Z<T>::value)
+requires std::unsigned_integral<T>
+inline std::vector<T> FactorsInt(T const &N) {
+  using Ts = std::conditional_t<
+      sizeof(T) == 8, int64_t,
+      std::conditional_t<sizeof(T) == 4, int32_t,
+                         std::conditional_t<sizeof(T) == 2, int16_t, int8_t>>>;
+  Ts N_s = UniversalScalarConversion<Ts, T>(N);
+  std::vector<Ts> LFact_s = Kernel_FactorsInt(N_s);
+  std::sort(LFact_s.begin(), LFact_s.end());
+  std::vector<T> LFact;
+  for (auto const &val_s : LFact_s) {
+    LFact.push_back(static_cast<T>(val_s));
+  }
+  return LFact;
+}
+
+template <typename T>
+requires (!is_implementation_of_Z<T>::value && !std::unsigned_integral<T>)
 inline std::vector<T> FactorsInt(T const &N) {
   using Tint = typename underlying_ring<T>::ring_type;
   Tint N_int = UniversalScalarConversion<Tint, T>(N);
