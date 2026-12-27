@@ -1,13 +1,20 @@
 #!/bin/bash
 # Correctness tests of src_graph/GRAPH_Domination.h: minimum dominating sets
-# (usual, total and distance-k domination) and minimum set covers.
+# (usual, total and distance-k domination) and minimum set covers, and of
+# src_graph/GRAPH_Stability.h: maximum stable sets, through the vertex
+# covers and the same set cover solver.
 #
 # This builds and drives src_graph/GRAPH_TestDominationCorrectness:
 #   * examples:  graphs with known domination numbers, among them the
 #                doctests of Graph.dominating_set in SageMath, paths, cycles,
 #                grids, hypercubes and complete (bipartite) graphs;
 #   * random:    random small graphs and random set cover instances,
-#                compared with a brute force enumeration of the subsets.
+#                compared with a brute force enumeration of the subsets;
+#   * stability_examples: graphs with known stability numbers (paths,
+#                cycles and their complements, grids, hypercubes, Petersen,
+#                Kneser and Paley graphs, loops);
+#   * stability_random: random sparse and dense graphs, compared with a
+#                brute force enumeration of the subsets.
 #
 # Any failure aborts the script with a non-zero exit status.
 #
@@ -45,4 +52,10 @@ for seed in 1 2; do
   echo "----- random seed=$seed -----"
   "$PROG" random "$seed" 2000
 done
-echo "All the graph domination tests passed"
+echo "----- stability examples -----"
+"$PROG" stability_examples
+for seed in 1 2; do
+  echo "----- stability random seed=$seed -----"
+  "$PROG" stability_random "$seed" 2000
+done
+echo "All the graph domination and stability tests passed"

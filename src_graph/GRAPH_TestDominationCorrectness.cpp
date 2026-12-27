@@ -12,12 +12,24 @@
 //   distance-k dominations. Also checks the invariance under relabeling and
 //   the additivity on disjoint unions.
 //
+// GRAPH_TestDominationCorrectness stability_examples
+//   Maximum stable sets (GRAPH_Stability.h, which uses the set cover solver
+//   through the vertex covers) of graphs with known stability numbers:
+//   paths, cycles and their complements, complete (bipartite) graphs, grids,
+//   hypercubes, Petersen, Pappus, Kneser and Paley graphs, loops.
+//
+// GRAPH_TestDominationCorrectness stability_random [seed] [n_test]
+//   Random small graphs, sparse and dense, compared with a brute force
+//   enumeration of the subsets. Also checks the invariance under relabeling
+//   and the additivity on disjoint unions.
+//
 // Every solution returned is checked. The program exits with a non-zero
 // status if any test fails.
 
 // clang-format off
 #include "GRAPH_GraphicalFunctions.h"
 #include "GRAPH_Domination.h"
+#include "GRAPH_Stability.h"
 #include <random>
 // clang-format on
 
@@ -350,16 +362,191 @@ void test_random(Tester &T, size_t seed, size_t n_test) {
   }
 }
 
+// Kneser graph K(n, k): the k-subsets of {0, ..., n-1}, adjacent when
+// disjoint. For n >= 2k its stability number is binomial(n-1, k-1)
+// (Erdos-Ko-Rado).
+Tgr kneser_graph(size_t n, size_t k) {
+  std::vector<uint64_t> l_sub;
+  for (uint64_t sub = 0; sub < (uint64_t(1) << n); sub++)
+    if (static_cast<size_t>(std::popcount(sub)) == k)
+      l_sub.push_back(sub);
+  Tedges l;
+  for (size_t i = 0; i < l_sub.size(); i++)
+    for (size_t j = i + 1; j < l_sub.size(); j++)
+      if ((l_sub[i] & l_sub[j]) == 0)
+        l.push_back({i, j});
+  return from_edges(l_sub.size(), l);
+}
+
+// Paley graph of a prime q = 1 mod 4: x and y adjacent when x - y is a
+// non-zero square.
+Tgr paley_graph(size_t q) {
+  std::vector<uint8_t> is_square(q, 0);
+  for (size_t x = 1; x < q; x++)
+    is_square[(x * x) % q] = 1;
+  Tedges l;
+  for (size_t x = 0; x < q; x++)
+    for (size_t y = x + 1; y < q; y++)
+      if (is_square[y - x] == 1)
+        l.push_back({x, y});
+  return from_edges(q, l);
+}
+
+Tgr complement_graph(Tgr const &G) {
+  size_t n = G.GetNbVert();
+  std::vector<std::vector<uint8_t>> adj(n, std::vector<uint8_t>(n, 0));
+  for (auto &e : get_edges(G))
+    adj[e.first][e.second] = 1;
+  Tedges l;
+  for (size_t i = 0; i < n; i++)
+    for (size_t j = i + 1; j < n; j++)
+      if (adj[i][j] == 0)
+        l.push_back({i, j});
+  return from_edges(n, l);
+}
+
+// Stability number by enumeration of the subsets (n <= 20).
+size_t brute_force_stability(Tgr const &G) {
+  size_t n = G.GetNbVert();
+  std::vector<uint64_t> mask(n, 0);
+  for (size_t v = 0; v < n; v++)
+    for (auto &u : G.Adjacency(v))
+      mask[v] |= uint64_t(1) << u;
+  size_t best = 0;
+  for (uint64_t sub = 0; sub < (uint64_t(1) << n); sub++) {
+    size_t sz = std::popcount(sub);
+    if (sz <= best)
+      continue;
+    bool stable = true;
+    for (size_t v = 0; v < n && stable; v++)
+      if ((sub & (uint64_t(1) << v)) && (mask[v] & sub))
+        stable = false;
+    if (stable)
+      best = sz;
+  }
+  return best;
+}
+
+struct StabilityTester {
+  size_t n_test = 0;
+  size_t n_fail = 0;
+
+  // Computes a maximum stable set, checks it, and returns its size.
+  size_t compute(Tgr const &G, std::string const &name) {
+    std::vector<size_t> S = GRAPH_MaximumStableSet(G, std::cerr);
+    if (!GRAPH_IsStableSet(G, S)) {
+      std::cerr << "FAIL: " << name << " the set is not stable\n";
+      n_fail++;
+    }
+    return S.size();
+  }
+  void check(Tgr const &G, size_t expected, std::string const &name) {
+    n_test++;
+    size_t res = compute(G, name);
+    if (res != expected) {
+      std::cerr << "FAIL: " << name << " stability expected=" << expected
+                << " got=" << res << "\n";
+      n_fail++;
+    }
+  }
+};
+
+void test_stability_examples(StabilityTester &T) {
+  T.check(Tgr(0), 0, "null graph");
+  T.check(Tgr(5), 5, "empty graph");
+  for (size_t n = 1; n <= 40; n++) {
+    T.check(path_graph(n), ceil_div(n, 2), "path " + std::to_string(n));
+    if (n >= 3)
+      T.check(cycle_graph(n), n / 2, "cycle " + std::to_string(n));
+    // The stable sets of the complement of C_n are the cliques of C_n, so
+    // for n >= 4 its stability number is 2. These graphs are dense, the
+    // hard case of the vertex cover bound.
+    if (n >= 4 && n <= 30)
+      T.check(complement_graph(cycle_graph(n)), 2,
+              "complement of cycle " + std::to_string(n));
+  }
+  for (size_t n = 1; n <= 12; n++) {
+    T.check(complete_graph(n), 1, "K_" + std::to_string(n));
+    for (size_t m = 1; m <= n; m++)
+      T.check(complete_bipartite(m, n), n,
+              "K_{" + std::to_string(m) + "," + std::to_string(n) + "}");
+  }
+  // Grids and hypercubes are bipartite with a perfect matching or nearly.
+  for (size_t a = 1; a <= 10; a++)
+    for (size_t b = a; b <= 10; b++)
+      T.check(grid_graph(a, b), ceil_div(a * b, 2),
+              "grid " + std::to_string(a) + "x" + std::to_string(b));
+  for (size_t d = 1; d <= 7; d++)
+    T.check(hypercube(d), size_t(1) << (d - 1), "Q_" + std::to_string(d));
+  Tgr P = petersen_graph();
+  T.check(P, 4, "Petersen");
+  T.check(disjoint_union(P, Tgr(1)), 5, "Petersen + K1");
+  T.check(lcf_graph(18, {5, 7, -7, 7, -7, -5}), 9, "Pappus");
+  T.check(lcf_graph(14, {5, -5}), 7, "Heawood");
+  // Kneser graphs (Erdos-Ko-Rado), K(5,2) is the Petersen graph.
+  T.check(kneser_graph(5, 2), 4, "Kneser(5,2)");
+  T.check(kneser_graph(6, 2), 5, "Kneser(6,2)");
+  T.check(kneser_graph(7, 2), 6, "Kneser(7,2)");
+  T.check(kneser_graph(7, 3), 15, "Kneser(7,3)");
+  T.check(kneser_graph(8, 3), 21, "Kneser(8,3)");
+  // Paley graphs: alpha(P_5) = 2, alpha(P_13) = alpha(P_17) = 3,
+  // alpha(P_29) = 4 (OEIS A077426).
+  T.check(paley_graph(5), 2, "Paley(5)");
+  T.check(paley_graph(13), 3, "Paley(13)");
+  T.check(paley_graph(17), 3, "Paley(17)");
+  T.check(paley_graph(29), 4, "Paley(29)");
+  // A vertex with a loop is in no stable set.
+  {
+    Tgr G = path_graph(3);
+    G.AddAdjacent(1, 1);
+    T.check(G, 2, "P3 with a loop at the middle");
+    Tgr H = path_graph(3);
+    H.AddAdjacent(0, 0);
+    T.check(H, 1, "P3 with a loop at an end");
+  }
+}
+
+void test_stability_random(StabilityTester &T, size_t seed, size_t n_test) {
+  std::mt19937 rng(seed);
+  std::uniform_real_distribution<double> unif(0, 1);
+  for (size_t i_test = 0; i_test < n_test; i_test++) {
+    size_t n = 1 + rng() % 18;
+    double p = 0.05 + 0.9 * unif(rng);
+    Tgr G = random_graph(rng, n, p);
+    std::string name = "random seed=" + std::to_string(seed) +
+                       " i=" + std::to_string(i_test);
+    size_t expected = brute_force_stability(G);
+    T.check(G, expected, name);
+    T.check(relabel(rng, G), expected, name + " relabeled");
+    if (n <= 10) {
+      Tgr G2 = random_graph(rng, 1 + rng() % 10, p);
+      size_t a = T.compute(G, name);
+      size_t b = T.compute(G2, name);
+      T.check(relabel(rng, disjoint_union(G, G2)), a + b, name + " union");
+    }
+  }
+}
+
 int main(int argc, char *argv[]) {
   try {
     if (argc < 2) {
       std::cerr << "GRAPH_TestDominationCorrectness examples\n";
       std::cerr << "GRAPH_TestDominationCorrectness random [seed] [n_test]\n";
+      std::cerr << "GRAPH_TestDominationCorrectness stability_examples\n";
+      std::cerr << "GRAPH_TestDominationCorrectness stability_random [seed] "
+                   "[n_test]\n";
       return -1;
     }
     std::string mode = argv[1];
     Tester T;
-    if (mode == "examples") {
+    StabilityTester TS;
+    if (mode == "stability_examples") {
+      test_stability_examples(TS);
+    } else if (mode == "stability_random") {
+      size_t seed = argc > 2 ? ParseScalar<size_t>(argv[2]) : 1;
+      size_t n_test = argc > 3 ? ParseScalar<size_t>(argv[3]) : 1000;
+      test_stability_random(TS, seed, n_test);
+    } else if (mode == "examples") {
       test_examples(T);
     } else if (mode == "random") {
       size_t seed = argc > 2 ? ParseScalar<size_t>(argv[2]) : 1;
@@ -369,6 +556,8 @@ int main(int argc, char *argv[]) {
       std::cerr << "Unknown mode " << mode << "\n";
       throw TerminalException{1};
     }
+    T.n_test += TS.n_test;
+    T.n_fail += TS.n_fail;
     std::cerr << "n_test=" << T.n_test << " n_fail=" << T.n_fail << "\n";
     if (T.n_fail > 0) {
       std::cerr << "Some tests failed\n";
