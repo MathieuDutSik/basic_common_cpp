@@ -209,6 +209,7 @@ target_include_directories(
   INTERFACE
     "${CMAKE_SOURCE_DIR}/src_basic"
     "${CMAKE_SOURCE_DIR}/src_number"
+    "${CMAKE_SOURCE_DIR}/src_number_param"
     "${CMAKE_SOURCE_DIR}/src_matrix"
     "${CMAKE_SOURCE_DIR}/src_comb"
     "${CMAKE_SOURCE_DIR}/src_graph"

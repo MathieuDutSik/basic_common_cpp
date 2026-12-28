@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Mathieu Dutour Sikiric <mathieu.dutour@gmail.com>
-#ifndef SRC_NUMBER_RINGALGEBRA_H_
-#define SRC_NUMBER_RINGALGEBRA_H_
+#ifndef SRC_NUMBER_PARAM_RINGALGEBRA_H_
+#define SRC_NUMBER_PARAM_RINGALGEBRA_H_
 // clang-format off
 #include "RingDescription.h"
 #include "RingPolynomial.h"
@@ -225,5 +225,5 @@ static_assert(RingDescription<StructureConstantAlgebra<PrimeField>>);
 static_assert(CoordinateAlgebra<StructureConstantAlgebra<PrimeField>>);
 
 // clang-format off
-#endif  // SRC_NUMBER_RINGALGEBRA_H_
+#endif  // SRC_NUMBER_PARAM_RINGALGEBRA_H_
 // clang-format on

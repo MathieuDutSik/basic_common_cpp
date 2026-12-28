@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Mathieu Dutour Sikiric <mathieu.dutour@gmail.com>
-#ifndef SRC_NUMBER_RINGPOLYNOMIAL_H_
-#define SRC_NUMBER_RINGPOLYNOMIAL_H_
+#ifndef SRC_NUMBER_PARAM_RINGPOLYNOMIAL_H_
+#define SRC_NUMBER_PARAM_RINGPOLYNOMIAL_H_
 // clang-format off
 #include "RingDescription.h"
 #include "ExceptionsFunc.h"
@@ -339,5 +339,5 @@ static_assert(RingDescription<PolynomialRing<PrimeField>>);
 static_assert(RingDescription<PolynomialQuotient<PrimeField>>);
 
 // clang-format off
-#endif  // SRC_NUMBER_RINGPOLYNOMIAL_H_
+#endif  // SRC_NUMBER_PARAM_RINGPOLYNOMIAL_H_
 // clang-format on

@@ -153,3 +153,13 @@ jobs:
         FLINT_INCDIR: /home/runner/opt/flint/include
         FLINT_LINK: "-L/home/runner/opt/flint/lib -lflint -Wl,-rpath,/home/runner/opt/flint/lib"
       run: cd src_number && make Test_ArbReal && ./Test_ArbReal
+    # the axioms of the ring descriptions of src_number_param (the residue
+    # rings, the finite fields, the polynomial rings and quotients, the
+    # algebras of structure constants, the number fields) and of their
+    # automorphisms, on random elements of the rings of
+    # CI_tests/RingDescriptions/cases.txt
+    - name: Test_RingDescriptions
+      run: |
+        cd src_number_param
+        make Test_RingDescriptions
+        ./Test_RingDescriptions ../CI_tests/RingDescriptions/cases.txt

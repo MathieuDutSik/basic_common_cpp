@@ -16,7 +16,7 @@ NOLINKFLAG 	= -c
 CDEPS           = -MMD -MP
 OUTPUTFLAG 	= -o
 
-CLOCAL          = -I../src_basic -I../src_number -I../src_comb
+CLOCAL          = -I../src_basic -I../src_number -I../src_number_param -I../src_comb
 
 
 CFLAGS 		= -I$(GMP_INCDIR) -I$(BOOST_INCDIR) -I$(EIGEN_PATH) -I.

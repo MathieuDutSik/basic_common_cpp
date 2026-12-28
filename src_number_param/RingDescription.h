@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Mathieu Dutour Sikiric <mathieu.dutour@gmail.com>
-#ifndef SRC_NUMBER_RINGDESCRIPTION_H_
-#define SRC_NUMBER_RINGDESCRIPTION_H_
+#ifndef SRC_NUMBER_PARAM_RINGDESCRIPTION_H_
+#define SRC_NUMBER_PARAM_RINGDESCRIPTION_H_
 // clang-format off
 #include "ResidueArithmetic.h"
 #include <concepts>
@@ -238,5 +238,5 @@ static_assert(!FieldDescription<ResidueRing>);
 static_assert(FieldDescription<PrimeField>);
 
 // clang-format off
-#endif  // SRC_NUMBER_RINGDESCRIPTION_H_
+#endif  // SRC_NUMBER_PARAM_RINGDESCRIPTION_H_
 // clang-format on

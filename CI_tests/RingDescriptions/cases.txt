@@ -1,0 +1,33 @@
+# The rings whose descriptions Test_RingDescriptions checks
+# (src_number_param), one per line: see the comment of the program.
+residue 1
+residue 360
+residue 18446744073709551557
+prime 2
+prime 101
+prime 18446744073709551557
+# x^2 + x + 1, x^3 + 2 x + 1, x^2 + 2, x^2 + 1, x^4 + x + 1
+finite 2 1 1 1
+finite 3 1 2 0 1
+finite 5 2 0 1
+finite 7 1 0 1
+finite 2 1 1 0 0 1
+polynomial 7
+# x^3 + 1, reducible: a ring that is not a field
+quotient 5 1 0 0 1
+matrix 5 1
+matrix 3 2
+matrix 2 3
+cyclotomic 1
+cyclotomic 3
+cyclotomic 4
+cyclotomic 8
+cyclotomic 12
+cyclotomic 15
+# Q(i), Q(sqrt(-5)) with the complex conjugation; Q(sqrt(2)) with the
+# identity and with its Galois automorphism; the cubic x^3 - 3 x + 1
+numberfield 1 0 1 conj 0 -1
+numberfield 5 0 1 conj 0 -1
+numberfield -2 0 1 conj 0 1
+numberfield -2 0 1 conj 0 -1
+numberfield 1 -3 0 1 conj 0 1 0

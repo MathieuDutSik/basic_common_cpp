@@ -449,6 +449,36 @@ and inversion (via iterative lifting or extended GCD).
 This is used in particular for deciding local square classes
 **Q_p\* / (Q_p\*)\^2**.
 
+## Rings given by a description -- `src_number_param`
+
+The types of `src_number` are template parameters: the type alone has the
+arithmetic (`mpq_class`, `QuadField<T, d>`, `Fp<T, P>` with `P` fixed at
+compile time). The rings of `src_number_param` are parametrized at run time:
+Z / m, F_p, F_q = F_p[x] / (mu), the polynomial rings and their quotients,
+the algebras given by structure constants, the number fields Q(theta). An
+element does not say which ring it is in; a description does (m, p, mu, the
+structure constants, the polynomial of theta), and every operation takes it,
+last: `EAdd(a, b, R)`, `EMul(a, b, R)`, `EInv(a, R)`, ...
+
+- `RingDescription.h`: the concepts `RingDescription`, `FieldDescription`
+  and `BezoutRingDescription`, `EPow`, and Z / m and F_p.
+- `RingAutomorphism.h`: the automorphisms of a description (`R::Aut`,
+  `EApply(s, x, R)`, the composition), and the check of their axioms; an
+  involution is an automorphism of order at most 2.
+- `RingPolynomial.h`, `RingAlgebra.h`: the polynomials over a description,
+  and the algebras given by coordinates over a field.
+- `ScalarPolynomialModQ.h`, `ScalarFiniteField.h`, `ScalarNumberField.h`,
+  `ScalarAbelianField.h`, `ScalarRationalFunctions.h`,
+  `CyclotomicCharacters.h`, `PrimeType.h`: the polynomials modulo a prime
+  and their factorization, the finite fields and their Frobenius, the number
+  fields and their automorphisms, the abelian fields, the Dirichlet
+  characters.
+
+The matrices over a description and their Gaussian elimination are in
+`src_matrix/MAT_MatrixRing.h`. The axioms of every description are checked
+by `src_number_param/Test_RingDescriptions` on the rings of
+`CI_tests/RingDescriptions/cases.txt`.
+
 ## Additional utilities
 
   * **Continued fractions** (`src_number/fractions.h`) -- Compute continued
