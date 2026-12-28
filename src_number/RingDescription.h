@@ -170,6 +170,69 @@ template <typename A, ResidueDescription R>
   requires ResidueSignedArgument<A>
 T_residue EInv(A, R const &) = delete;
 
+/*
+  A Bezout ring: every pair (a, b) has its EGcdEx(a, b, R) = {g, s, t, u, v}
+  with s a + t b = g, u a + v b = 0 and s v - t u a unit, so that the row
+  operation (x, y) -> (s x + t y, u x + v y) is invertible and puts g, a gcd
+  of a and b, above a zero. With EInv on the units, it is what the Gaussian
+  elimination over a ring needs (MAT_MatrixRing.h). The fields are Bezout
+  rings (below); so is Z / m.
+ */
+template <typename TElt> struct RingGcdEx {
+  TElt g, s, t, u, v;
+};
+
+template <typename R>
+concept BezoutRingDescription =
+    RingDescription<R> &&
+    requires(R const &r, typename R::Elt const &a, typename R::Elt const &b) {
+      { EGcdEx(a, b, r) } -> std::same_as<RingGcdEx<typename R::Elt>>;
+      { EInv(a, r) } -> std::same_as<typename R::Elt>;
+    };
+
+// In a field: g = a and the row of a unchanged when a != 0, the exchange
+// when a = 0 != b.
+template <FieldDescription F>
+RingGcdEx<typename F::Elt> EGcdEx(typename F::Elt const &a,
+                                  typename F::Elt const &b, F const &f) {
+  if (!EIsZero(a, f)) {
+    return {a, EOne(f), EZero(f), ENeg(EMul(b, EInv(a, f), f), f), EOne(f)};
+  }
+  if (!EIsZero(b, f)) {
+    return {b, EZero(f), EOne(f), EOne(f), EZero(f)};
+  }
+  return {EZero(f), EOne(f), EZero(f), EZero(f), EOne(f)};
+}
+
+// In Z / m: the extended Euclid on the representatives in [0, m).
+inline RingGcdEx<T_residue> EGcdEx(T_residue a, T_residue b,
+                                   ResidueRing const &R) {
+  __int128 m = static_cast<__int128>(R.m);
+  __int128 r0 = static_cast<__int128>(a % R.m), r1 = static_cast<__int128>(b % R.m);
+  __int128 s0 = 1, t0 = 0, s1 = 0, t1 = 1;
+  while (r1 != 0) {
+    __int128 q = r0 / r1;
+    __int128 r2 = r0 - q * r1;
+    __int128 s2 = s0 - q * s1;
+    __int128 t2 = t0 - q * t1;
+    r0 = r1;
+    r1 = r2;
+    s0 = s1;
+    s1 = s2;
+    t0 = t1;
+    t1 = t2;
+  }
+  // r0 = s0 a + t0 b = gcd(a, b) and s1 a + t1 b = 0 with s0 t1 - t0 s1 = +-1
+  auto red = [&](__int128 x) -> T_residue {
+    __int128 y = x % m;
+    return static_cast<T_residue>((y < 0) ? y + m : y);
+  };
+  return {red(r0), red(s0), red(t0), red(s1), red(t1)};
+}
+
+static_assert(BezoutRingDescription<ResidueRing>);
+static_assert(BezoutRingDescription<PrimeField>);
+
 static_assert(RingDescription<ResidueRing>);
 static_assert(!FieldDescription<ResidueRing>);
 static_assert(FieldDescription<PrimeField>);

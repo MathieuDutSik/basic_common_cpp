@@ -5,6 +5,8 @@
 // clang-format off
 #include "MAT_Matrix.h"
 #include "ResidueArithmetic.h"
+#include "RingDescription.h"
+#include "MAT_MatrixRing.h"
 #include <cstdint>
 #include <iostream>
 #include <optional>
@@ -56,13 +58,14 @@ inline ModMatrix ModMatrixProduct(ModMatrix const &X, ModMatrix const &Y,
   int n = X.rows();
   int k = Y.rows();
   int l = Y.cols();
+  ResidueRing const R_mod{mod};
   ModMatrix Z = ZeroMatrix<T_residue>(n, l);
   for (int i = 0; i < n; i++) {
     for (int j = 0; j < k; j++) {
       T_residue x = X(i, j) % mod;
       if (x != 0) {
         for (int u = 0; u < l; u++) {
-          Z(i, u) = ResAdd(Z(i, u), ResMul(x, Y(j, u) % mod, mod), mod);
+          Z(i, u) = EAdd(Z(i, u), EMul(x, Y(j, u) % mod, R_mod), R_mod);
         }
       }
     }
@@ -103,46 +106,35 @@ struct RowSpaceModP {
   std::vector<size_t> pivots;
 };
 
-inline RowSpaceModP ComputeRowSpaceModP(ModMatrix rows, T_residue p) {
-  RowSpaceModP res;
-  int n_row = rows.rows();
-  int n_col = rows.cols();
-  for (int i = 0; i < n_row; i++) {
-    for (int j = 0; j < n_col; j++) {
-      rows(i, j) %= p;
+// A matrix of residues as a matrix over the description R, and back.
+template <typename R>
+RingMatrix<T_residue> RingMatrixOfModMatrix(ModMatrix const &X, R const &ring) {
+  size_t nr = UniversalScalarConversion<size_t, Eigen::Index>(X.rows());
+  size_t nc = UniversalScalarConversion<size_t, Eigen::Index>(X.cols());
+  RingMatrix<T_residue> Y(nr, nc, 0);
+  for (size_t i = 0; i < nr; i++) {
+    for (size_t j = 0; j < nc; j++) {
+      Y(i, j) = EFromInteger(X(i, j), ring);
     }
   }
-  int r = 0;
-  for (int col = 0; col < n_col && r < n_row; col++) {
-    int piv = r;
-    while (piv < n_row && rows(piv, col) == 0) {
-      piv++;
+  return Y;
+}
+
+inline ModMatrix ModMatrixOfRingMatrix(RingMatrix<T_residue> const &Y) {
+  ModMatrix X(Y.rows(), Y.cols());
+  for (size_t i = 0; i < Y.rows(); i++) {
+    for (size_t j = 0; j < Y.cols(); j++) {
+      X(i, j) = Y(i, j);
     }
-    if (piv == n_row) {
-      continue;
-    }
-    if (piv != r) {
-      rows.row(r).swap(rows.row(piv));
-    }
-    T_residue inv = ResInv(rows(r, col), p);
-    for (int j = col; j < n_col; j++) {
-      rows(r, j) = ResMul(rows(r, j), inv, p);
-    }
-    for (int i = 0; i < n_row; i++) {
-      T_residue c = rows(i, col);
-      if (i != r && c != 0) {
-        for (int j = col; j < n_col; j++) {
-          if (rows(r, j) != 0) {
-            rows(i, j) = ResSub(rows(i, j), ResMul(c, rows(r, j), p), p);
-          }
-        }
-      }
-    }
-    res.pivots.push_back(static_cast<size_t>(col));
-    r++;
   }
-  res.basis = rows.topRows(r);
-  return res;
+  return X;
+}
+
+inline RowSpaceModP ComputeRowSpaceModP(ModMatrix const &rows, T_residue p) {
+  PrimeField const F_p{p};
+  RingEchelonForm<T_residue> E =
+      FieldReducedRowEchelon(RingMatrixOfModMatrix(rows, F_p), F_p);
+  return {ModMatrixOfRingMatrix(E.rows), std::move(E.pivots)};
 }
 
 /*
@@ -153,35 +145,16 @@ inline RowSpaceModP ComputeRowSpaceModP(ModMatrix rows, T_residue p) {
  */
 inline ModMatrix FreeKernelBasisModP(RowSpaceModP const &rs, int n_var,
                                      T_residue p) {
-  std::vector<bool> is_pivot(n_var, false);
-  for (size_t col : rs.pivots) {
-    if (col < static_cast<size_t>(n_var)) {
-      is_pivot[col] = true;
-    }
-  }
-  std::vector<int> free_col;
-  for (int col = 0; col < n_var; col++) {
-    if (!is_pivot[col]) {
-      free_col.push_back(col);
-    }
-  }
-  int t = static_cast<int>(free_col.size());
-  ModMatrix basis = ZeroMatrix<T_residue>(t, n_var);
-  for (int f = 0; f < t; f++) {
-    basis(f, free_col[f]) = 1;
-    for (size_t r = 0; r < rs.pivots.size(); r++) {
-      if (rs.pivots[r] < static_cast<size_t>(n_var)) {
-        basis(f, static_cast<int>(rs.pivots[r])) =
-            ResNeg(rs.basis(static_cast<int>(r), free_col[f]), p);
-      }
-    }
-  }
-  return basis;
+  PrimeField const F_p{p};
+  RingEchelonForm<T_residue> E{RingMatrixOfModMatrix(rs.basis, F_p), rs.pivots};
+  return ModMatrixOfRingMatrix(FieldFreeKernelBasis(
+      E, UniversalScalarConversion<size_t, int>(n_var), F_p));
 }
 
 // The rank modulo the prime p.
 inline size_t RankModPrime(ModMatrix const &rows, T_residue p) {
-  return ComputeRowSpaceModP(rows, p).pivots.size();
+  PrimeField const F_p{p};
+  return FieldRank(RingMatrixOfModMatrix(rows, F_p), F_p);
 }
 
 // The coordinates of a vector of the row space in its echelon basis.
@@ -196,96 +169,29 @@ inline ModVector CoordinatesInRowSpaceModP(RowSpaceModP const &rs,
 
 // A basis of the x with x M = 0 modulo p (M with r rows).
 inline ModMatrix LeftNullspaceModP(ModMatrix const &M, T_residue p) {
-  int r = M.rows();
-  int c = M.cols();
-  ModMatrix aug = ZeroMatrix<T_residue>(r, c + r);
-  for (int i = 0; i < r; i++) {
-    for (int j = 0; j < c; j++) {
-      aug(i, j) = M(i, j) % p;
-    }
-    aug(i, c + i) = 1;
-  }
-  RowSpaceModP rs = ComputeRowSpaceModP(std::move(aug), p);
-  std::vector<int> kept;
-  for (size_t i = 0; i < rs.pivots.size(); i++) {
-    if (rs.pivots[i] >= static_cast<size_t>(c)) {
-      kept.push_back(static_cast<int>(i));
-    }
-  }
-  ModMatrix res(static_cast<int>(kept.size()), r);
-  for (size_t u = 0; u < kept.size(); u++) {
-    res.row(static_cast<int>(u)) = rs.basis.row(kept[u]).tail(r);
-  }
-  return res;
+  PrimeField const F_p{p};
+  return ModMatrixOfRingMatrix(FieldLeftKernel(RingMatrixOfModMatrix(M, F_p), F_p));
 }
 
 // The solution x of x B = v modulo p (B with independent rows), if any.
 inline std::optional<ModVector> SolveRowsModP(ModMatrix const &B,
                                               ModVector const &v,
                                               T_residue p) {
-  int r = B.rows();
-  int c = B.cols();
-  ModMatrix M(r + 1, c);
-  M.topRows(r) = B;
-  for (int j = 0; j < c; j++) {
-    M(r, j) = v[j];
+  PrimeField const F_p{p};
+  ModVector w(v.size());
+  for (size_t j = 0; j < v.size(); j++) {
+    w[j] = EFromInteger(v[j], F_p);
   }
-  ModMatrix ker = LeftNullspaceModP(M, p);
-  for (int u = 0; u < ker.rows(); u++) {
-    if (ker(u, r) != 0) {
-      T_residue inv = ResInv(ResNeg(ker(u, r), p), p);
-      ModVector sol(r);
-      for (int i = 0; i < r; i++) {
-        sol[i] = ResMul(ker(u, i), inv, p);
-      }
-      return sol;
-    }
-  }
-  return {};
+  return FieldSolveRows(RingMatrixOfModMatrix(B, F_p), w, F_p);
 }
 
 /*
   The determinant modulo the prime p of the square matrix M (entries not
   necessarily reduced), by Gaussian elimination.
  */
-inline T_residue DeterminantModP(ModMatrix M, T_residue p) {
-  int n = M.rows();
-#ifdef SANITY_CHECK_MATRIX_MOD_PRIME
-  if (M.cols() != n) {
-    std::cerr << "MODPRIME: DeterminantModP of a non-square matrix\n";
-    throw TerminalException{1};
-  }
-#endif
-  for (int i = 0; i < n; i++) {
-    for (int j = 0; j < n; j++) {
-      M(i, j) %= p;
-    }
-  }
-  T_residue det = 1 % p;
-  for (int col = 0; col < n; col++) {
-    int piv = col;
-    while (piv < n && M(piv, col) == 0) {
-      piv++;
-    }
-    if (piv == n) {
-      return 0;
-    }
-    if (piv != col) {
-      M.row(col).swap(M.row(piv));
-      det = ResNeg(det, p);
-    }
-    det = ResMul(det, M(col, col), p);
-    T_residue inv = ResInv(M(col, col), p);
-    for (int i = col + 1; i < n; i++) {
-      T_residue c = ResMul(M(i, col), inv, p);
-      if (c != 0) {
-        for (int j = col; j < n; j++) {
-          M(i, j) = ResSub(M(i, j), ResMul(c, M(col, j), p), p);
-        }
-      }
-    }
-  }
-  return det;
+inline T_residue DeterminantModP(ModMatrix const &M, T_residue p) {
+  PrimeField const F_p{p};
+  return RingDeterminant(RingMatrixOfModMatrix(M, F_p), F_p);
 }
 
 /*
@@ -343,15 +249,16 @@ AffineSolutionsModP(ModMatrix const &coef, ModVector const &rhs,
 // The point part + sum_i coef_i ker_i of the space.
 inline ModVector AffineSpacePointModP(AffineSpaceModP const &sp,
                                       ModVector const &coef, T_residue p) {
+  PrimeField const F_p{p};
   ModVector x = sp.part;
   for (int i = 0; i < sp.ker.rows(); i++) {
     T_residue const cf = coef[UniversalScalarConversion<size_t, int>(i)] % p;
     if (cf != 0) {
       for (size_t v = 0; v < x.size(); v++) {
-        x[v] = ResAdd(
+        x[v] = EAdd(
             x[v],
-            ResMul(cf, sp.ker(i, UniversalScalarConversion<int, size_t>(v)), p),
-            p);
+            EMul(cf, sp.ker(i, UniversalScalarConversion<int, size_t>(v)), F_p),
+            F_p);
       }
     }
   }
