@@ -163,3 +163,11 @@ jobs:
         cd src_number_param
         make Test_RingDescriptions
         ./Test_RingDescriptions ../CI_tests/RingDescriptions/cases.txt
+    # the imaginary quadratic rings: the nearest integers, the covering
+    # radius, the Euclidean division and the gcd, on the discriminants of
+    # CI_tests/ImagQuadRing/cases.txt
+    - name: Test_ImagQuadRing
+      run: |
+        cd src_number_param
+        make Test_ImagQuadRing
+        ./Test_ImagQuadRing ../CI_tests/ImagQuadRing/cases.txt

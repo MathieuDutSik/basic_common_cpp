@@ -473,11 +473,17 @@ last: `EAdd(a, b, R)`, `EMul(a, b, R)`, `EInv(a, R)`, ...
   and their factorization, the finite fields and their Frobenius, the number
   fields and their automorphisms, the abelian fields, the Dirichlet
   characters.
+- `ImagQuadRing.h`: the imaginary quadratic fields Q(omega) of runtime
+  parameters, with their conjugation, and the arithmetic of their rings of
+  integers (the nearest integers, the Euclidean division when the ring is
+  norm-Euclidean, the gcd, the principal ideals).
 
 The matrices over a description and their Gaussian elimination are in
 `src_matrix/MAT_MatrixRing.h`. The axioms of every description are checked
 by `src_number_param/Test_RingDescriptions` on the rings of
-`CI_tests/RingDescriptions/cases.txt`.
+`CI_tests/RingDescriptions/cases.txt`, and the rings of integers of the
+imaginary quadratic fields by `src_number_param/Test_ImagQuadRing` on the
+discriminants of `CI_tests/ImagQuadRing/cases.txt`.
 
 ## Additional utilities
 

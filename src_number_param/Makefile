@@ -1,4 +1,4 @@
-PROGRAM		= Test_RingDescriptions
+PROGRAM		= Test_RingDescriptions Test_ImagQuadRing
 
 OBJECTS		= $(PROGRAM:%=%.o)
 

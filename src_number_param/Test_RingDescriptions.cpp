@@ -7,6 +7,7 @@
 #include "ScalarPolynomialModQ.h"
 #include "ScalarFiniteField.h"
 #include "ScalarNumberField.h"
+#include "ImagQuadRing.h"
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -36,6 +37,8 @@
                                    integral c_0 + ... + c_n x^n, with the
                                    involution theta -> g_0 + ... + g_{n-1}
                                    theta^{n-1}
+    imagquad D                     the imaginary quadratic field of
+                                   discriminant D < 0, with its conjugation
 
   For every ring: the associativity, the commutativity of the sum, the
   distributivity, the units, the opposite and the difference, the
@@ -43,8 +46,8 @@
   products. For a field: EInv. For a Bezout ring: EGcdEx. For a ring with
   automorphisms (RingAutomorphism.h): that each of them is a ring morphism
   on the elements, the composition against EApply, and the group: the
-  Frobenius of F_q of order f, the involution of a number field, the
-  Galois group (Z / d)^* of Q(zeta_d).
+  Frobenius of F_q of order f, the involution of a number field and of an
+  imaginary quadratic field, the Galois group (Z / d)^* of Q(zeta_d).
 
   Usage: Test_RingDescriptions <case file> [elements per ring, default 12]
  */
@@ -348,6 +351,29 @@ void RunCase(std::string const &line, size_t n_elt, TestState &st) {
     NumberField<mpq_class> K =
         NumberFieldOfPolynomial<mpq_class>(Phi, ElemE<mpq_class>(g));
     TestNumberField(K, {EAutIdentity(K), K.conj}, n_elt, st);
+    return;
+  }
+  if (kind == "imagquad") {
+    int D;
+    is >> D;
+    using Ring = ImagQuadRing<mpq_class>;
+    Ring R = Ring::from_discriminant(D);
+    std::vector<Ring::Elt> l{EZero(R), EOne(R)};
+    for (size_t i = 0; i < n_elt; i++) {
+      mpq_class a(static_cast<long>(st.uniform(-6, 6)),
+                  static_cast<long>(st.uniform(1, 3)));
+      mpq_class b(static_cast<long>(st.uniform(-6, 6)),
+                  static_cast<long>(st.uniform(1, 3)));
+      a.canonicalize();
+      b.canonicalize();
+      l.push_back({a, b});
+    }
+    CheckRingAxioms(R, l, true, st);
+    CheckFieldAxioms(R, l, st);
+    CheckBezout(R, l, st);
+    CheckAutomorphisms(R, l, {EAutIdentity(R), R.conj}, st);
+    st.check(EAutIsInvolution(R.conj, R) && !EAutIsIdentity(R.conj, R),
+             "the conjugation is of order 2");
     return;
   }
   std::cerr << "unknown kind of ring: " << line << "\n";

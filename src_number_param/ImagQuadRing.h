@@ -1,16 +1,22 @@
 // Copyright (C) 2026 Mathieu Dutour Sikiric <mathieu.dutour@gmail.com>
-#ifndef SRC_NUMBER_IMAGQUADRING_H_
-#define SRC_NUMBER_IMAGQUADRING_H_
+#ifndef SRC_NUMBER_PARAM_IMAGQUADRING_H_
+#define SRC_NUMBER_PARAM_IMAGQUADRING_H_
 // The number types (UniversalFloorScalarInteger) are those of the
 // NumberTheory headers included by the caller, as for fractions.h.
 // clang-format off
 #include "Temp_common.h"
+#include "RingDescription.h"
+#include "RingAutomorphism.h"
 #include <cmath>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 // clang-format on
+
+#ifdef SANITY_CHECK
+# define SANITY_CHECK_IMAG_QUAD_RING
+#endif
 
 /*
   The ring of integers O_K = Z[omega] of an imaginary quadratic field
@@ -32,11 +38,25 @@
   gives the norm-Euclidean rings for D = -3, -4, -7, -8, -11 only. In the
   other rings the Euclidean division fails for some pairs: the functions
   using it return an empty optional then.
+
+  It is a field description (RingDescription.h) of K, with the operations
+  EAdd, EMul, EInv, ..., and has the automorphisms (RingAutomorphism.h)
+  of the Galois group of K / Q, the identity and the complex conjugation
+  conj.
  */
+// An element of the Galois group of K / Q: the identity, or the complex
+// conjugation a + b omega -> a + b conj(omega) = (a + s b) - b omega.
+struct ImagQuadAutomorphism {
+  bool conjugate;
+};
+
 template <typename T> struct ImagQuadRing {
   using Elt = std::pair<T, T>;
+  using Aut = ImagQuadAutomorphism;
+  static constexpr bool is_field = true;
   T s;
   T p;
+  Aut conj{true};
   ImagQuadRing(T const &_s, T const &_p) : s(_s), p(_p) {
     if (s != 0 && s != 1) {
       std::cerr << "ImagQuadRing: s should be 0 or 1, s=" << s << "\n";
@@ -61,47 +81,20 @@ template <typename T> struct ImagQuadRing {
     return ImagQuadRing(T(1), T((1 - D) / 4));
   }
   T discriminant() const { return s * s - 4 * p; }
-  // Arithmetic
-  static Elt zero() { return {T(0), T(0)}; }
-  static Elt one() { return {T(1), T(0)}; }
-  static bool is_zero(Elt const &x) { return x.first == 0 && x.second == 0; }
-  static Elt add(Elt const &x, Elt const &y) {
-    return {x.first + y.first, x.second + y.second};
-  }
-  static Elt sub(Elt const &x, Elt const &y) {
-    return {x.first - y.first, x.second - y.second};
-  }
-  static Elt neg(Elt const &x) { return {-x.first, -x.second}; }
-  Elt mul(Elt const &x, Elt const &y) const {
-    T bd = x.second * y.second;
-    return {x.first * y.first - p * bd,
-            x.first * y.second + x.second * y.first + s * bd};
-  }
-  Elt conj(Elt const &x) const { return {x.first + s * x.second, -x.second}; }
   T norm(Elt const &x) const {
     return x.first * x.first + s * x.first * x.second +
            p * x.second * x.second;
   }
   T trace(Elt const &x) const { return 2 * x.first + s * x.second; }
-  Elt inverse(Elt const &x) const {
-    T nrm = norm(x);
-    if (nrm == 0) {
-      std::cerr << "ImagQuadRing: inverse of zero\n";
-      throw TerminalException{1};
-    }
-    Elt c = conj(x);
-    return {c.first / nrm, c.second / nrm};
-  }
-  Elt div(Elt const &x, Elt const &y) const { return mul(x, inverse(y)); }
   static bool is_integral(Elt const &x) {
     return IsInteger(x.first) && IsInteger(x.second);
   }
   // Whether x divides y in O_K (x, y integral).
   bool divides(Elt const &x, Elt const &y) const {
-    if (is_zero(x)) {
-      return is_zero(y);
+    if (EIsZero(x, *this)) {
+      return EIsZero(y, *this);
     }
-    return is_integral(div(y, x));
+    return is_integral(EMul(y, EInv(x, *this), *this));
   }
   // The units: the elements of norm 1, 2 of them except for D = -3, -4.
   std::vector<Elt> units() const {
@@ -152,7 +145,7 @@ template <typename T> struct ImagQuadRing {
       T fa = UniversalFloorScalarInteger<T, T>(t);
       for (int l = 0; l <= 1; l++) {
         Elt q{fa + T(l), b};
-        T val = norm(sub(x, q));
+        T val = norm(ESub(x, q, *this));
         if (!best || val < *best) {
           best = val;
           l_best.clear();
@@ -166,14 +159,14 @@ template <typename T> struct ImagQuadRing {
   }
   // The smallest value of N(x - q) for q in O_K.
   T distance_squared(Elt const &x) const {
-    return norm(sub(x, nearest_integers(x)[0]));
+    return norm(ESub(x, nearest_integers(x)[0], *this));
   }
   // x = q y + r with N(r) < N(y), q the nearest integer to x / y. Empty if
   // there is none (the ring is then not norm-Euclidean).
   std::optional<std::pair<Elt, Elt>> euclidean_division(Elt const &x,
                                                         Elt const &y) const {
-    Elt q = nearest_integers(div(x, y))[0];
-    Elt r = sub(x, mul(q, y));
+    Elt q = nearest_integers(EMul(x, EInv(y, *this), *this))[0];
+    Elt r = ESub(x, EMul(q, y, *this), *this);
     if (norm(r) >= norm(y)) {
       return {};
     }
@@ -184,17 +177,17 @@ template <typename T> struct ImagQuadRing {
   std::optional<std::vector<Elt>> extended_gcd(Elt const &x,
                                                Elt const &y) const {
     Elt r0 = x, r1 = y;
-    Elt u0 = one(), u1 = zero();
-    Elt v0 = zero(), v1 = one();
-    while (!is_zero(r1)) {
+    Elt u0 = EOne(*this), u1 = EZero(*this);
+    Elt v0 = EZero(*this), v1 = EOne(*this);
+    while (!EIsZero(r1, *this)) {
       std::optional<std::pair<Elt, Elt>> opt = euclidean_division(r0, r1);
       if (!opt) {
         return {};
       }
       Elt const &q = opt->first;
       Elt r2 = opt->second;
-      Elt u2 = sub(u0, mul(q, u1));
-      Elt v2 = sub(v0, mul(q, v1));
+      Elt u2 = ESub(u0, EMul(q, u1, *this), *this);
+      Elt v2 = ESub(v0, EMul(q, v1, *this), *this);
       r0 = r1;
       r1 = r2;
       u0 = u1;
@@ -217,7 +210,7 @@ template <typename T> struct ImagQuadRing {
     returned as {e1, f1, e2}; the ideal is nonzero. Its norm is e1 e2.
    */
   std::vector<T> ideal_lattice(std::vector<Elt> const &l_x) const {
-    Elt v1 = zero();
+    Elt v1 = EZero(*this);
     T e2(0);
     auto f_gcd = [](T a, T b) -> T {
       a = T_abs(a);
@@ -230,14 +223,14 @@ template <typename T> struct ImagQuadRing {
       return a;
     };
     for (auto &x : l_x) {
-      for (Elt w : {x, mul(x, Elt{T(0), T(1)})}) {
+      for (Elt w : {x, EMul(x, Elt{T(0), T(1)}, *this)}) {
         while (w.first != 0) {
           if (v1.first == 0) {
             std::swap(v1, w);
             continue;
           }
           T q = UniversalFloorScalarInteger<T, T>(w.first / v1.first);
-          w = sub(w, Elt{q * v1.first, q * v1.second});
+          w = ESub(w, Elt{q * v1.first, q * v1.second}, *this);
           if (w.first != 0) {
             std::swap(v1, w);
           }
@@ -246,7 +239,7 @@ template <typename T> struct ImagQuadRing {
       }
     }
     if (v1.first < 0) {
-      v1 = neg(v1);
+      v1 = ENeg(v1, *this);
     }
     if (v1.first == 0 || e2 == 0) {
       std::cerr << "ImagQuadRing: ideal_lattice, the ideal should be nonzero\n";
@@ -299,7 +292,7 @@ template <typename T> struct ImagQuadRing {
   // applies, otherwise a generator of the ideal they generate (empty if
   // it is not principal).
   std::optional<Elt> gcd(std::vector<Elt> const &l_x) const {
-    Elt g = zero();
+    Elt g = EZero(*this);
     bool euclid_ok = true;
     for (auto &x : l_x) {
       std::optional<Elt> opt = gcd(g, x);
@@ -319,7 +312,7 @@ template <typename T> struct ImagQuadRing {
   Elt canonical_associate(Elt const &x) const {
     Elt best = x;
     for (auto &u : units()) {
-      Elt xu = mul(u, x);
+      Elt xu = EMul(u, x, *this);
       if (best < xu) {
         best = xu;
       }
@@ -328,4 +321,80 @@ template <typename T> struct ImagQuadRing {
   }
 };
 
-#endif // SRC_NUMBER_IMAGQUADRING_H_
+// The operations of the field description, and of its automorphisms.
+template <typename T>
+std::pair<T, T> EZero(ImagQuadRing<T> const &) {
+  return {T(0), T(0)};
+}
+template <typename T>
+std::pair<T, T> EOne(ImagQuadRing<T> const &) {
+  return {T(1), T(0)};
+}
+template <typename T>
+std::pair<T, T> EAdd(std::pair<T, T> const &x, std::pair<T, T> const &y,
+                     ImagQuadRing<T> const &) {
+  return {x.first + y.first, x.second + y.second};
+}
+template <typename T>
+std::pair<T, T> ESub(std::pair<T, T> const &x, std::pair<T, T> const &y,
+                     ImagQuadRing<T> const &) {
+  return {x.first - y.first, x.second - y.second};
+}
+template <typename T>
+std::pair<T, T> ENeg(std::pair<T, T> const &x, ImagQuadRing<T> const &) {
+  return {-x.first, -x.second};
+}
+template <typename T>
+std::pair<T, T> EMul(std::pair<T, T> const &x, std::pair<T, T> const &y,
+                     ImagQuadRing<T> const &R) {
+  T bd = x.second * y.second;
+  return {x.first * y.first - R.p * bd,
+          x.first * y.second + x.second * y.first + R.s * bd};
+}
+template <typename T>
+bool EIsZero(std::pair<T, T> const &x, ImagQuadRing<T> const &) {
+  return x.first == 0 && x.second == 0;
+}
+template <typename T>
+bool EEqual(std::pair<T, T> const &x, std::pair<T, T> const &y,
+            ImagQuadRing<T> const &) {
+  return x == y;
+}
+template <typename T>
+std::pair<T, T> EApply(ImagQuadAutomorphism const &sigma,
+                       std::pair<T, T> const &x, ImagQuadRing<T> const &R) {
+  if (!sigma.conjugate) {
+    return x;
+  }
+  return {x.first + R.s * x.second, -x.second};
+}
+template <typename T>
+ImagQuadAutomorphism EAutIdentity(ImagQuadRing<T> const &) {
+  return {false};
+}
+template <typename T>
+ImagQuadAutomorphism EAutCompose(ImagQuadAutomorphism const &sigma,
+                                 ImagQuadAutomorphism const &tau,
+                                 ImagQuadRing<T> const &) {
+  return {sigma.conjugate != tau.conjugate};
+}
+template <typename T>
+bool EAutEqual(ImagQuadAutomorphism const &sigma,
+               ImagQuadAutomorphism const &tau, ImagQuadRing<T> const &) {
+  return sigma.conjugate == tau.conjugate;
+}
+// x^{-1} = conj(x) / N(x), x nonzero
+template <typename T>
+std::pair<T, T> EInv(std::pair<T, T> const &x, ImagQuadRing<T> const &R) {
+  T nrm = R.norm(x);
+#ifdef SANITY_CHECK_IMAG_QUAD_RING
+  if (nrm == 0) {
+    std::cerr << "ImagQuadRing: inverse of zero\n";
+    throw TerminalException{1};
+  }
+#endif
+  std::pair<T, T> c = EApply(R.conj, x, R);
+  return {c.first / nrm, c.second / nrm};
+}
+
+#endif // SRC_NUMBER_PARAM_IMAGQUADRING_H_

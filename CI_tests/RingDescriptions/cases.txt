@@ -31,3 +31,11 @@ numberfield 5 0 1 conj 0 -1
 numberfield -2 0 1 conj 0 1
 numberfield -2 0 1 conj 0 -1
 numberfield 1 -3 0 1 conj 0 1 0
+# the imaginary quadratic fields, of class numbers 1, 2 and 3
+imagquad -3
+imagquad -4
+imagquad -7
+imagquad -8
+imagquad -15
+imagquad -20
+imagquad -23
