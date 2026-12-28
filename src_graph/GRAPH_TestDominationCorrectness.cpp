@@ -23,6 +23,19 @@
 //   enumeration of the subsets. Also checks the invariance under relabeling
 //   and the additivity on disjoint unions.
 //
+// GRAPH_TestDominationCorrectness weighted_stability_examples
+//   Maximum weight stable sets (GRAPH_Stability.h, the weighted branch and
+//   bound): unit weights against the stability numbers above, stars,
+//   complete bipartite graphs and disjoint unions of cliques with chosen
+//   weights, and the number of maximum stable sets of cycles, Kneser graphs
+//   (Erdos-Ko-Rado and Hilton-Milner: the n stars) and disjoint triangles.
+//
+// GRAPH_TestDominationCorrectness weighted_stability_random [seed] [n_test]
+//   Random small graphs with random integral (int64_t, cpp_int) and
+//   rational (cpp_rational) weights, compared with a brute force enumeration
+//   of the subsets: the maximum weight, the list of all the optimal sets
+//   and the threshold search below and at the maximum.
+//
 // Every solution returned is checked. The program exits with a non-zero
 // status if any test fails.
 
@@ -30,10 +43,14 @@
 #include "GRAPH_GraphicalFunctions.h"
 #include "GRAPH_Domination.h"
 #include "GRAPH_Stability.h"
+#include <boost/multiprecision/cpp_int.hpp>
 #include <random>
+#include <sstream>
 // clang-format on
 
 using Tgr = GraphListAdj;
+using Tz = boost::multiprecision::cpp_int;
+using Tq = boost::multiprecision::cpp_rational;
 using Tedges = std::vector<std::pair<size_t, size_t>>;
 
 Tgr from_edges(size_t n, Tedges const &l_edge) {
@@ -527,6 +544,220 @@ void test_stability_random(StabilityTester &T, size_t seed, size_t n_test) {
   }
 }
 
+// The maximum weight and all the stable sets of maximum weight, by
+// enumeration of the subsets (n <= 20).
+template <typename T>
+AllMaximumWeightStableSets<T> brute_force_weighted(Tgr const &G,
+                                                   std::vector<T> const &w) {
+  size_t n = G.GetNbVert();
+  std::vector<uint64_t> mask(n, 0);
+  for (size_t v = 0; v < n; v++)
+    for (auto &u : G.Adjacency(v))
+      mask[v] |= uint64_t(1) << u;
+  AllMaximumWeightStableSets<T> res{T(0), {}};
+  bool has_best = false;
+  for (uint64_t sub = 0; sub < (uint64_t(1) << n); sub++) {
+    bool stable = true;
+    for (size_t v = 0; v < n && stable; v++)
+      if ((sub & (uint64_t(1) << v)) && (mask[v] & sub))
+        stable = false;
+    if (!stable)
+      continue;
+    T tot(0);
+    std::vector<size_t> S;
+    for (size_t v = 0; v < n; v++)
+      if (sub & (uint64_t(1) << v)) {
+        tot += w[v];
+        S.push_back(v);
+      }
+    if (!has_best || res.weight < tot) {
+      has_best = true;
+      res.weight = tot;
+      res.sets.clear();
+    }
+    if (tot == res.weight)
+      res.sets.push_back(S);
+  }
+  std::sort(res.sets.begin(), res.sets.end());
+  return res;
+}
+
+struct WeightedStabilityTester {
+  size_t n_test = 0;
+  size_t n_fail = 0;
+
+  void fail(std::string const &name, std::string const &msg) {
+    std::cerr << "FAIL: " << name << " " << msg << "\n";
+    n_fail++;
+  }
+  template <typename T>
+  T set_weight(std::vector<T> const &w, std::vector<size_t> const &S) {
+    T tot(0);
+    for (auto &v : S)
+      tot += w[v];
+    return tot;
+  }
+  // Checks the maximum weight, the optimal sets if given, and the threshold
+  // search at the maximum and below it.
+  template <typename T>
+  void check(Tgr const &G, std::vector<T> const &w, T const &expected,
+             std::optional<size_t> n_opt, std::string const &name) {
+    n_test++;
+    WeightedStableSet<T> res = GRAPH_MaximumWeightStableSet(G, w, std::cerr);
+    if (!GRAPH_IsStableSet(G, res.set))
+      fail(name, "the maximum set is not stable");
+    if (set_weight(w, res.set) != res.weight)
+      fail(name, "wrong weight of the maximum set");
+    if (res.weight != expected) {
+      std::stringstream ss;
+      ss << "weight expected=" << expected << " got=" << res.weight;
+      fail(name, ss.str());
+    }
+    AllMaximumWeightStableSets<T> all =
+        GRAPH_AllMaximumWeightStableSets(G, w, std::cerr);
+    if (all.weight != expected)
+      fail(name, "wrong weight of the enumeration");
+    for (size_t i = 0; i < all.sets.size(); i++) {
+      if (!GRAPH_IsStableSet(G, all.sets[i]) ||
+          set_weight(w, all.sets[i]) != expected)
+        fail(name, "a set of the enumeration is not optimal");
+      if (i > 0 && !(all.sets[i - 1] < all.sets[i]))
+        fail(name, "the enumeration is not sorted or has repetitions");
+    }
+    if (n_opt && all.sets.size() != *n_opt) {
+      fail(name, "expected " + std::to_string(*n_opt) + " optimal sets, got " +
+                     std::to_string(all.sets.size()));
+    }
+    if (GRAPH_StableSetOfWeightAbove(G, w, expected, std::cerr))
+      fail(name, "a stable set above the maximum");
+    // Half a unit below for the rationals, a unit below for the integers.
+    T half = T(1) / T(2);
+    T below = (half == T(0)) ? expected - T(1) : expected - half;
+    std::optional<WeightedStableSet<T>> opt =
+        GRAPH_StableSetOfWeightAbove(G, w, below, std::cerr);
+    if (!opt) {
+      fail(name, "no stable set above the maximum minus 1/2");
+    } else if (!GRAPH_IsStableSet(G, opt->set) ||
+               set_weight(w, opt->set) != opt->weight ||
+               !(below < opt->weight)) {
+      fail(name, "wrong set of the threshold search");
+    }
+  }
+  // Against the brute force, including the list of the optimal sets.
+  template <typename T>
+  void check_brute(Tgr const &G, std::vector<T> const &w,
+                   std::string const &name) {
+    AllMaximumWeightStableSets<T> exp = brute_force_weighted(G, w);
+    check(G, w, exp.weight, exp.sets.size(), name);
+    AllMaximumWeightStableSets<T> all =
+        GRAPH_AllMaximumWeightStableSets(G, w, std::cerr);
+    if (all.sets != exp.sets)
+      fail(name, "the optimal sets differ from the brute force");
+  }
+};
+
+void test_weighted_stability_examples(WeightedStabilityTester &T) {
+  auto unit = [](size_t n) -> std::vector<Tq> {
+    return std::vector<Tq>(n, Tq(1));
+  };
+  T.check(Tgr(0), unit(0), Tq(0), size_t(1), "null graph");
+  T.check(Tgr(5), unit(5), Tq(5), size_t(1), "empty graph");
+  // Unit weights: the stability numbers, and the numbers of maximum stable
+  // sets, 2 for the even cycles and n for the odd ones.
+  for (size_t n = 3; n <= 30; n++)
+    T.check(cycle_graph(n), unit(n), Tq(n / 2),
+            size_t(n % 2 == 0 ? 2 : n), "cycle " + std::to_string(n));
+  for (size_t a = 1; a <= 8; a++)
+    for (size_t b = a; b <= 8; b++)
+      T.check(grid_graph(a, b), unit(a * b), Tq(ceil_div(a * b, 2)), {},
+              "grid " + std::to_string(a) + "x" + std::to_string(b));
+  T.check(petersen_graph(), unit(10), Tq(4), size_t(5), "Petersen");
+  // For n > 2k the maximum stable sets of the Kneser graph K(n,k) are the
+  // n stars (Erdos-Ko-Rado, with Hilton-Milner for the uniqueness).
+  T.check(kneser_graph(6, 2), unit(15), Tq(5), size_t(6), "Kneser(6,2)");
+  T.check(kneser_graph(7, 2), unit(21), Tq(6), size_t(7), "Kneser(7,2)");
+  T.check(kneser_graph(7, 3), unit(35), Tq(15), size_t(7), "Kneser(7,3)");
+  T.check(kneser_graph(8, 3), unit(56), Tq(21), size_t(8), "Kneser(8,3)");
+  T.check(paley_graph(13), unit(13), Tq(3), {}, "Paley(13)");
+  T.check(paley_graph(29), unit(29), Tq(4), {}, "Paley(29)");
+  // A star K_{1,m} with the center of weight c: max(c, m).
+  for (size_t m = 1; m <= 8; m++)
+    for (int c = 1; c <= 10; c++) {
+      std::vector<Tq> w(m + 1, Tq(1));
+      w[0] = Tq(c);
+      size_t n_opt = (Tq(c) == Tq(m)) ? 2 : 1;
+      T.check(complete_bipartite(1, m), w, std::max(Tq(c), Tq(m)), n_opt,
+              "star " + std::to_string(m) + " center " + std::to_string(c));
+    }
+  // K_{a,b} with weights x on one side and y on the other: max(a x, b y).
+  for (size_t a = 1; a <= 5; a++)
+    for (size_t b = 1; b <= 5; b++) {
+      Tq x(Tz(2), Tz(3)), y(Tz(3), Tz(5));
+      std::vector<Tq> w(a + b, x);
+      for (size_t i = a; i < a + b; i++)
+        w[i] = y;
+      T.check(complete_bipartite(a, b), w, std::max(Tq(Tq(a) * x), Tq(Tq(b) * y)),
+              {}, "K_{" + std::to_string(a) + "," + std::to_string(b) + "}");
+    }
+  // m disjoint triangles with weights 1, 1, 1: 3^m maximum stable sets
+  // (the Moon-Moser graphs), and with weights 1, 2, 3: a unique one.
+  for (size_t m = 1; m <= 8; m++) {
+    Tgr G(0);
+    for (size_t i = 0; i < m; i++)
+      G = disjoint_union(G, complete_graph(3));
+    size_t pow3 = 1;
+    for (size_t i = 0; i < m; i++)
+      pow3 *= 3;
+    T.check(G, unit(3 * m), Tq(m), pow3,
+            "disjoint triangles " + std::to_string(m));
+    std::vector<Tq> w;
+    for (size_t i = 0; i < m; i++)
+      for (int c = 1; c <= 3; c++)
+        w.push_back(Tq(c));
+    T.check(G, w, Tq(3 * m), size_t(1),
+            "weighted disjoint triangles " + std::to_string(m));
+  }
+  // A vertex with a loop is in no stable set, whatever its weight.
+  {
+    Tgr G = path_graph(3);
+    G.AddAdjacent(1, 1);
+    T.check(G, std::vector<Tq>{Tq(1), Tq(100), Tq(1)}, Tq(2), size_t(1),
+            "P3 with a heavy loop at the middle");
+  }
+}
+
+void test_weighted_stability_random(WeightedStabilityTester &T, size_t seed,
+                                    size_t n_test) {
+  std::mt19937 rng(seed);
+  std::uniform_real_distribution<double> unif(0, 1);
+  for (size_t i_test = 0; i_test < n_test; i_test++) {
+    size_t n = 1 + rng() % 16;
+    double p = 0.05 + 0.9 * unif(rng);
+    Tgr G = random_graph(rng, n, p);
+    std::string name = "random seed=" + std::to_string(seed) +
+                       " i=" + std::to_string(i_test);
+    // Small integral weights give many ties, hence many optimal sets.
+    int w_max = (i_test % 2 == 0) ? 3 : 1000;
+    std::vector<int64_t> w_int;
+    std::vector<Tz> w_z;
+    std::vector<Tq> w_q;
+    for (size_t v = 0; v < n; v++) {
+      int64_t x = 1 + rng() % w_max;
+      int64_t d = 1 + rng() % 7;
+      w_int.push_back(x);
+      w_z.push_back(Tz(x));
+      w_q.push_back(Tq(Tz(x), Tz(d)));
+    }
+    T.check_brute(G, w_int, name + " int64");
+    T.check_brute(G, w_z, name + " cpp_int");
+    T.check_brute(G, w_q, name + " cpp_rational");
+    // Unit weights give the stability number of the set cover solver.
+    std::vector<Tq> w_unit(n, Tq(1));
+    Tq alpha(GRAPH_StabilityNumber(G, std::cerr));
+    T.check(G, w_unit, alpha, {}, name + " unit");
+  }
+}
+
 int main(int argc, char *argv[]) {
   try {
     if (argc < 2) {
@@ -535,12 +766,23 @@ int main(int argc, char *argv[]) {
       std::cerr << "GRAPH_TestDominationCorrectness stability_examples\n";
       std::cerr << "GRAPH_TestDominationCorrectness stability_random [seed] "
                    "[n_test]\n";
+      std::cerr << "GRAPH_TestDominationCorrectness "
+                   "weighted_stability_examples\n";
+      std::cerr << "GRAPH_TestDominationCorrectness "
+                   "weighted_stability_random [seed] [n_test]\n";
       return -1;
     }
     std::string mode = argv[1];
     Tester T;
     StabilityTester TS;
-    if (mode == "stability_examples") {
+    WeightedStabilityTester TW;
+    if (mode == "weighted_stability_examples") {
+      test_weighted_stability_examples(TW);
+    } else if (mode == "weighted_stability_random") {
+      size_t seed = argc > 2 ? ParseScalar<size_t>(argv[2]) : 1;
+      size_t n_test = argc > 3 ? ParseScalar<size_t>(argv[3]) : 1000;
+      test_weighted_stability_random(TW, seed, n_test);
+    } else if (mode == "stability_examples") {
       test_stability_examples(TS);
     } else if (mode == "stability_random") {
       size_t seed = argc > 2 ? ParseScalar<size_t>(argv[2]) : 1;
@@ -556,8 +798,8 @@ int main(int argc, char *argv[]) {
       std::cerr << "Unknown mode " << mode << "\n";
       throw TerminalException{1};
     }
-    T.n_test += TS.n_test;
-    T.n_fail += TS.n_fail;
+    T.n_test += TS.n_test + TW.n_test;
+    T.n_fail += TS.n_fail + TW.n_fail;
     std::cerr << "n_test=" << T.n_test << " n_fail=" << T.n_fail << "\n";
     if (T.n_fail > 0) {
       std::cerr << "Some tests failed\n";
