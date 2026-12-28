@@ -1,0 +1,179 @@
+// Copyright (C) 2026 Mathieu Dutour Sikiric <mathieu.dutour@gmail.com>
+#ifndef SRC_NUMBER_RINGDESCRIPTION_H_
+#define SRC_NUMBER_RINGDESCRIPTION_H_
+// clang-format off
+#include "ResidueArithmetic.h"
+#include <concepts>
+#include <cstdint>
+// clang-format on
+
+/*
+  The rings given by a description.
+
+  The integers and the rationals are each one ring, and their arithmetic is
+  that of the operators +, - and *. A residue field F_p, a finite field
+  F_p[x] / (mu), a number field Q[x] / (f) or an algebra given by its
+  structure constants is one ring among many of its kind: the elements do not
+  say which, a description does (p, mu, f, the structure constants). Their
+  operations take it, always last:
+
+    EZero(R)          EOne(R)
+    EAdd(a, b, R)     ESub(a, b, R)     ENeg(a, R)     EMul(a, b, R)
+    EIsZero(a, R)     EEqual(a, b, R)
+
+  and, for a field, EInv(a, R) of a nonzero a. The type of the elements is
+  R::Elt. The functions are overloaded on the type of the description, so
+  that two descriptions may have the same type of elements (the residues
+  T_residue of F_p and of Z / m), and are found by argument-dependent lookup:
+  they are declared in the namespace of the description, next to it.
+
+  A description is cheap to pass (a reference) and is never copied into the
+  elements: an element alone has no arithmetic, even the sum, so that the
+  code reads the same whatever the ring.
+
+  The algorithms written for every description (EPow below, the linear
+  algebra over a FieldDescription) take the description as a template
+  parameter constrained by the concepts.
+ */
+template <typename R>
+concept RingDescription =
+    requires(R const &r, typename R::Elt const &a, typename R::Elt const &b) {
+      { EZero(r) } -> std::same_as<typename R::Elt>;
+      { EOne(r) } -> std::same_as<typename R::Elt>;
+      { EAdd(a, b, r) } -> std::same_as<typename R::Elt>;
+      { ESub(a, b, r) } -> std::same_as<typename R::Elt>;
+      { ENeg(a, r) } -> std::same_as<typename R::Elt>;
+      { EMul(a, b, r) } -> std::same_as<typename R::Elt>;
+      { EIsZero(a, r) } -> std::same_as<bool>;
+      { EEqual(a, b, r) } -> std::same_as<bool>;
+    };
+
+/*
+  A field: R::is_field is true and every nonzero element has its inverse
+  EInv(a, R). A ring that is not a field may have an EInv for its units
+  (Z / m), and does not satisfy the concept.
+ */
+template <typename R>
+concept FieldDescription =
+    RingDescription<R> && R::is_field &&
+    requires(R const &r, typename R::Elt const &a) {
+      { EInv(a, r) } -> std::same_as<typename R::Elt>;
+    };
+
+// a^e, by binary exponentiation (a^0 = 1)
+template <RingDescription R>
+typename R::Elt EPow(typename R::Elt a, uint64_t e, R const &r) {
+  typename R::Elt res = EOne(r);
+  while (e > 0) {
+    if (e & 1) {
+      res = EMul(res, a, r);
+    }
+    e >>= 1;
+    if (e > 0) {
+      a = EMul(a, a, r);
+    }
+  }
+  return res;
+}
+
+/*
+  Z / m, 1 <= m < 2^64, its elements the residues in [0, m)
+  (ResidueArithmetic.h). EInv is the inverse of a unit, an error otherwise.
+ */
+struct ResidueRing {
+  using Elt = T_residue;
+  static constexpr bool is_field = false;
+  T_residue m;
+};
+
+/*
+  F_p, p a prime below 2^64, its elements the residues in [0, p). The
+  primality is not checked: it is that of the code giving p.
+ */
+struct PrimeField {
+  using Elt = T_residue;
+  static constexpr bool is_field = true;
+  T_small_prime p;
+};
+
+inline T_residue EZero(ResidueRing const &) { return 0; }
+inline T_residue EOne(ResidueRing const &R) { return (R.m == 1) ? 0 : 1; }
+inline T_residue EAdd(T_residue a, T_residue b, ResidueRing const &R) {
+  return ResAdd(a, b, R.m);
+}
+inline T_residue ESub(T_residue a, T_residue b, ResidueRing const &R) {
+  return ResSub(a, b, R.m);
+}
+inline T_residue ENeg(T_residue a, ResidueRing const &R) {
+  return ResNeg(a, R.m);
+}
+inline T_residue EMul(T_residue a, T_residue b, ResidueRing const &R) {
+  return ResMul(a, b, R.m);
+}
+inline T_residue EInv(T_residue a, ResidueRing const &R) {
+  return ResInv(a, R.m);
+}
+inline bool EIsZero(T_residue a, ResidueRing const &) { return a == 0; }
+inline bool EEqual(T_residue a, T_residue b, ResidueRing const &) {
+  return a == b;
+}
+// the residue of an integer of any type and sign
+template <typename Tint>
+T_residue EFromInteger(Tint const &x, ResidueRing const &R) {
+  return ResModOf(x, R.m);
+}
+
+inline T_residue EZero(PrimeField const &) { return 0; }
+inline T_residue EOne(PrimeField const &) { return 1; }
+inline T_residue EAdd(T_residue a, T_residue b, PrimeField const &F) {
+  return ResAdd(a, b, F.p);
+}
+inline T_residue ESub(T_residue a, T_residue b, PrimeField const &F) {
+  return ResSub(a, b, F.p);
+}
+inline T_residue ENeg(T_residue a, PrimeField const &F) {
+  return ResNeg(a, F.p);
+}
+inline T_residue EMul(T_residue a, T_residue b, PrimeField const &F) {
+  return ResMul(a, b, F.p);
+}
+inline T_residue EInv(T_residue a, PrimeField const &F) {
+  return ResInv(a, F.p);
+}
+inline bool EIsZero(T_residue a, PrimeField const &) { return a == 0; }
+inline bool EEqual(T_residue a, T_residue b, PrimeField const &) {
+  return a == b;
+}
+template <typename Tint>
+T_residue EFromInteger(Tint const &x, PrimeField const &F) {
+  return ResModOf(x, F.p);
+}
+
+// As for the Res functions: no signed argument, a negative value would be
+// read as a huge residue (EFromInteger reduces it).
+template <typename R>
+concept ResidueDescription =
+    std::same_as<R, ResidueRing> || std::same_as<R, PrimeField>;
+template <typename A, typename B, ResidueDescription R>
+  requires(ResidueSignedArgument<A> || ResidueSignedArgument<B>)
+T_residue EAdd(A, B, R const &) = delete;
+template <typename A, typename B, ResidueDescription R>
+  requires(ResidueSignedArgument<A> || ResidueSignedArgument<B>)
+T_residue ESub(A, B, R const &) = delete;
+template <typename A, typename B, ResidueDescription R>
+  requires(ResidueSignedArgument<A> || ResidueSignedArgument<B>)
+T_residue EMul(A, B, R const &) = delete;
+template <typename A, ResidueDescription R>
+  requires ResidueSignedArgument<A>
+T_residue ENeg(A, R const &) = delete;
+template <typename A, ResidueDescription R>
+  requires ResidueSignedArgument<A>
+T_residue EInv(A, R const &) = delete;
+
+static_assert(RingDescription<ResidueRing>);
+static_assert(!FieldDescription<ResidueRing>);
+static_assert(FieldDescription<PrimeField>);
+
+// clang-format off
+#endif  // SRC_NUMBER_RINGDESCRIPTION_H_
+// clang-format on
