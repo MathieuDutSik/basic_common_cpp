@@ -852,7 +852,6 @@ void ComputeRowHermiteNormalForm_Kernel(MyMatrix<T> &H, F f) {
 #endif
 
   size_t TopPosition = 0;
-  MyMatrix<T> TheMat1 = IdentityMat<T>(nbRow);
   for (size_t iCol = 0; iCol < nbCol; iCol++) {
     std::vector<T> ListX;
     std::vector<size_t> ListIdx;
@@ -871,22 +870,30 @@ void ComputeRowHermiteNormalForm_Kernel(MyMatrix<T> &H, F f) {
       // Ensuring that the column has a pivot and that everything below is ZERO
       size_t siz = ListIdx.size();
       GCD_int<T> eGCD = ComputeGCD_information(ListX);
-      for (size_t i = 0; i < siz; i++)
-        for (size_t j = 0; j < siz; j++)
-          TheMat1(ListIdx[i], ListIdx[j]) = eGCD.Pmat(j, i);
-      auto fct1 = [&](MyMatrix<T> &m) -> void { m = TheMat1 * m; };
+      // The rows ListIdx are replaced by their combinations by Pmat^T, the
+      // other rows are unchanged: the product by the matrix that is the
+      // identity outside of the block ListIdx x ListIdx, without forming it.
+      // That is siz^2 instead of nbRow^2 products per column of m, and the
+      // zero entries of Pmat are skipped.
+      auto fct1 = [&](MyMatrix<T> &m) -> void {
+        size_t mCol = m.cols();
+        MyMatrix<T> rows(siz, mCol);
+        for (size_t i = 0; i < siz; i++)
+          rows.row(i) = m.row(ListIdx[i]);
+        for (size_t i = 0; i < siz; i++)
+          for (size_t c = 0; c < mCol; c++) {
+            T sum(0);
+            for (size_t j = 0; j < siz; j++)
+              if (eGCD.Pmat(j, i) != 0)
+                sum += eGCD.Pmat(j, i) * rows(j, c);
+            m(ListIdx[i], c) = sum;
+          }
+      };
       f(fct1);
 #ifdef DEBUG_MATRIX_INT_MAX_SIZE_COEFF
-      MaxSizeCoeff = T_max(MaxSizeCoeff, Linfinity_norm_mat(TheMat1));
+      MaxSizeCoeff = T_max(MaxSizeCoeff, Linfinity_norm_mat(eGCD.Pmat));
       MaxSizeCoeff = T_max(MaxSizeCoeff, Linfinity_norm_mat(H));
 #endif
-      for (size_t i = 0; i < siz; i++)
-        for (size_t j = 0; j < siz; j++) {
-          if (i != j)
-            TheMat1(ListIdx[i], ListIdx[j]) = 0;
-          else
-            TheMat1(ListIdx[i], ListIdx[j]) = 1;
-        }
       //
       // Ensuring that the pivot is strictly positive
       // (in the case of integer. For other rings this is a different story)
