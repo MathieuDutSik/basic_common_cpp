@@ -4,6 +4,8 @@
 
 // clang-format off
 #include "BasicNumberTypes.h"
+#include "ExpressionTemplate.h"
+#include <concepts>
 #include <cstdint>
 #include <cstdlib>
 // clang-format on
@@ -192,10 +194,81 @@ inline long GetDenominator_z([[maybe_unused]] long const &x) { return 1; }
 
 //
 
-template <typename T> T ResInt(T const &a, T const &b) {
+template <typename T>
+  requires NotExpressionTemplate<T>
+T ResInt(T const &a, T const &b) {
   T res;
   ResInt_Kernel(a, b, res);
   return res;
+}
+
+/*
+  ResInt and QuoInt for arguments of two types: one is a number type of
+  the library (it has a kernel ResInt_Kernel, resp. QUO_INT) and the other
+  converts to it implicitly. This is the case of the expression templates
+  of gmpxx: x * y + 1 is not an mpz_class but a __gmp_expr, so the
+  templates ResInt(T, T) and QuoInt(T, T) cannot deduce T from
+  ResInt(x * y + 1, m); it is also that of ResInt(m, 2). The other
+  argument is converted and the result has the number type. When both
+  are expressions of one number type (expression_number_type), both are
+  converted to it. When each
+  type is a number type converting to the other (int and int64_t), no
+  overload applies, so that the type of the result is never a silent
+  choice.
+ */
+template <typename T>
+concept ResIntNumber = requires(T const &a, T &r) { ResInt_Kernel(a, a, r); };
+
+// both arguments expressions of the same number type, neither being that
+// number type itself (mpz_class is the __gmp_expr<mpz_t, mpz_t>)
+template <typename A, typename B>
+inline constexpr bool both_expressions_of_one_number =
+    !std::same_as<expression_number_t<A>, void> &&
+    std::same_as<expression_number_t<A>, expression_number_t<B>> &&
+    !std::same_as<A, expression_number_t<A>> &&
+    !std::same_as<B, expression_number_t<A>>;
+
+template <typename T>
+concept QuoIntNumber = requires(stc<T> const &a, T &r) { QUO_INT(a, a, r); };
+
+// whether B is the type of the result of an operation on A and B
+template <typename A, typename B, bool number_B, bool number_A>
+inline constexpr bool mixed_operation_to_second =
+    !std::same_as<A, B> && number_B && std::convertible_to<A const &, B> &&
+    !(number_A && std::convertible_to<B const &, A>);
+
+template <typename A, typename B>
+  requires mixed_operation_to_second<A, B, ResIntNumber<B>, ResIntNumber<A>>
+B ResInt(A const &a, B const &b) {
+  return ResInt(B(a), b);
+}
+template <typename A, typename B>
+  requires mixed_operation_to_second<B, A, ResIntNumber<A>, ResIntNumber<B>>
+A ResInt(A const &a, B const &b) {
+  return ResInt(a, A(b));
+}
+template <typename A, typename B>
+  requires both_expressions_of_one_number<A, B>
+expression_number_t<A> ResInt(A const &a, B const &b) {
+  using T = expression_number_t<A>;
+  return ResInt(T(a), T(b));
+}
+template <typename A, typename B>
+  requires mixed_operation_to_second<A, B, QuoIntNumber<B>, QuoIntNumber<A>>
+B QuoInt(A const &a, B const &b) {
+  return QuoInt(B(a), b);
+}
+template <typename A, typename B>
+  requires mixed_operation_to_second<B, A, QuoIntNumber<A>, QuoIntNumber<B>>
+A QuoInt(A const &a, B const &b) {
+  return QuoInt(a, A(b));
+}
+
+template <typename A, typename B>
+  requires both_expressions_of_one_number<A, B>
+expression_number_t<A> QuoInt(A const &a, B const &b) {
+  using T = expression_number_t<A>;
+  return QuoInt(T(a), T(b));
 }
 
 template <typename T> std::pair<T, T> ResQuoInt(T const &a, T const &b) {

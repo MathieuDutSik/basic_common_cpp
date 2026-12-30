@@ -4,10 +4,13 @@
 
 // clang-format off
 #include "ExceptionsFunc.h"
+#include "ExpressionTemplate.h"
 #include <iostream>
 // clang-format on
 
-template <typename T> T QuoInt(T const &a, T const &b) {
+template <typename T>
+  requires NotExpressionTemplate<T>
+T QuoInt(T const &a, T const &b) {
   T ret;
   try {
     stc<T> stc_a{a};

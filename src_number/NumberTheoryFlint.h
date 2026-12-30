@@ -15,6 +15,7 @@
 
 // clang-format off
 #include "BasicNumberTypes.h"
+#include "ExpressionTemplate.h"
 #include "NumberTheoryGmp.h"
 #include "NumberTheoryTryInt.h"
 #include "RustHash.h"
@@ -586,6 +587,11 @@ class fmpz_product {
   // The conversion to fmpz_class goes through the converting constructor
   // of fmpz_class; a conversion operator here as well would make the
   // conversion ambiguous.
+};
+
+// the value of the product expression (ExpressionTemplate.h)
+template <> struct expression_number_type<fmpz_product> {
+  using type = fmpz_class;
 };
 
 inline fmpz_product operator*(fmpz_class const &x, fmpz_class const &y) {

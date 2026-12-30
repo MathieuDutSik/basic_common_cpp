@@ -3,6 +3,7 @@
 #define SRC_NUMBER_NUMBERTHEORYGMP_H_
 // clang-format off
 #include "BasicNumberTypes.h"
+#include "ExpressionTemplate.h"
 #include "NumberTheoryTryInt.h"
 #include "ResidueQuotient.h"
 #include "Temp_common.h"
@@ -16,6 +17,14 @@
 #include <string>
 #include <utility>
 // clang-format on
+
+// the values of the expression templates of gmpxx (ExpressionTemplate.h)
+template <typename U> struct expression_number_type<__gmp_expr<mpz_t, U>> {
+  using type = mpz_class;
+};
+template <typename U> struct expression_number_type<__gmp_expr<mpq_t, U>> {
+  using type = mpq_class;
+};
 
 // The fast conversion into a try-type: an exact fit test with no allocation,
 // preferred by overload resolution to the generic round-trip template of
