@@ -123,19 +123,16 @@ bool MillerRabinWitness_T(T const &N, T const &d, int s, T const &a) {
   T x = one, base = ResInt(a, N), e = d, two = 2;
   while (e > 0) {
     if (ResInt(e, two) == one) {
-      T prod = x * base;
-      x = ResInt(prod, N);
+      x = ResInt(x * base, N);
     }
-    T sq = base * base;
-    base = ResInt(sq, N);
+    base = ResInt(base * base, N);
     e = QuoInt(e, two);
   }
   if (x == one || x == Nm1) {
     return false;
   }
   for (int r = 1; r < s; r++) {
-    T sq = x * x;
-    x = ResInt(sq, N);
+    x = ResInt(x * x, N);
     if (x == Nm1) {
       return false;
     }

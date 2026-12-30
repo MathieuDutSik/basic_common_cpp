@@ -82,6 +82,7 @@ std::optional<T> find_quadratic_residue_exhaustive_kernel(T const &a,
   if (res == 0) {
     upper = QuoInt(m, two) + 1;
   } else {
+    // m + 1 is an int when T is a small integer type
     T mP1 = m + 1;
     upper = QuoInt(mP1, two);
   }
@@ -194,6 +195,7 @@ std::optional<T> find_quadratic_residue_prime_power(T const &a_in, T const &p,
     T pow2(4);
     for (size_t j = 3; j < e; j++) {
       // y^2 = u modulo 2^j; pow2 = 2^(j-1)
+      // the T(...): y * y - u is an int when T is a small integer type
       T mod = pow2 * four;
       if (ResInt(T(y * y - u), mod) != 0) {
         y += pow2;
@@ -224,14 +226,14 @@ std::optional<T> find_quadratic_residue_prime_power(T const &a_in, T const &p,
       T pj = p;
       for (size_t j = 1; j < e; j++) {
         // y^2 = u modulo p^j
-        T t = QuoInt(T(y * y - u), pj);
+        T t = QuoInt(y * y - u, pj);
         T_residue c = ResMul(ResModOf(t, p_r), inv2y, p_r);
         y -= UniversalScalarConversion<T, int64_t>(static_cast<int64_t>(c)) * pj;
         pj *= p;
       }
     }
   }
-  return ResInt(T(scale * y), pk);
+  return ResInt(scale * y, pk);
 }
 
 template <typename T>
@@ -264,8 +266,7 @@ std::optional<T> find_quadratic_residue_map(T const &a_in,
   T x1 = chinese_remainder_theorem(a, m);
   T x2 = ResInt(x1, m_prod);
 #ifdef SANITY_CHECK_QUADRATIC_RESIDUE
-  T diff = x2 * x2 - a_in;
-  T res = ResInt(diff, m_prod);
+  T res = ResInt(x2 * x2 - a_in, m_prod);
   if (res != 0) {
     std::cerr << "QUADRES: a=";
     for (auto &val : a) {
@@ -377,10 +378,8 @@ template <typename T> bool compute_jacobi_symbol(T const &a_in, T const &m) {
       break;
     }
     // 2: Computing the term (-1)^( (P-1)/2 . (Q-1)/2 )
-    T Pm1 = P - 1;
-    T Qm1 = Q - 1;
-    T Pm1d2 = QuoInt(Pm1, two);
-    T Qm1d2 = QuoInt(Qm1, two);
+    T Pm1d2 = QuoInt(P - 1, two);
+    T Qm1d2 = QuoInt(Q - 1, two);
     T res2_P = ResInt(Pm1d2, two);
     T res2_Q = ResInt(Qm1d2, two);
     int sign_pq = 1;

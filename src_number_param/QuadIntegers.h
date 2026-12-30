@@ -204,8 +204,7 @@ template <typename T> struct QuadIntegersArithmetic {
     std::vector<T> l_root;
     if (l == 2) {
       for (int r = 0; r <= 1; r++) {
-        T val = T(r * r) - s * T(r) + p;
-        if (ResInt(val, l) == 0) {
+        if (ResInt(T(r * r) - s * T(r) + p, l) == 0) {
           l_root.push_back(T(r));
         }
       }
@@ -213,18 +212,18 @@ template <typename T> struct QuadIntegersArithmetic {
       T D_l = ResInt(T(D), l);
       T inv2 = (l + 1) / 2;
       if (D_l == 0) {
-        l_root.push_back(ResInt(T(s * inv2), l));
+        l_root.push_back(ResInt(s * inv2, l));
       } else {
         std::optional<T> opt = find_quadratic_residue(D_l, l);
         if (opt) {
-          l_root.push_back(ResInt(T((s + *opt) * inv2), l));
-          l_root.push_back(ResInt(T((s - *opt) * inv2), l));
+          l_root.push_back(ResInt((s + *opt) * inv2, l));
+          l_root.push_back(ResInt((s - *opt) * inv2, l));
         }
       }
     }
 #ifdef SANITY_CHECK_QUAD_INTEGERS
     for (auto const &r : l_root) {
-      if (ResInt(T(r * r - s * r + p), l) != 0) {
+      if (ResInt(r * r - s * r + p, l) != 0) {
         std::cerr << "QuadIntegers: r=" << r << " is not a root modulo " << l
                   << "\n";
         throw TerminalException{1};
@@ -308,7 +307,7 @@ RingDivision<typename R::Elt> ECanonicalDivRem(typename R::Elt const &a,
   auto [P, Q] = ring.lattice_hermite_basis(std::move(l_v));
   T x = ResInt(a.first, P.v.first);
   T k = (a.first - x) / P.v.first;
-  T y = ResInt(T(a.second - k * P.v.second), Q.v.second);
+  T y = ResInt(a.second - k * P.v.second, Q.v.second);
   Elt rem{std::move(x), std::move(y)};
   Elt q = ring.exact_divide(ring.sub(a, rem), b);
   return {std::move(q), std::move(rem)};

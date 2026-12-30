@@ -33,11 +33,9 @@ template <typename T> T power_modulo(T const &a, T const &e, T const &m) {
   T two(2);
   while (exp > 0) {
     if (ResInt(exp, two) == 1) {
-      T prod = result * base;
-      result = ResInt(prod, m);
+      result = ResInt(result * base, m);
     }
-    T sq = base * base;
-    base = ResInt(sq, m);
+    base = ResInt(base * base, m);
     exp = QuoInt(exp, two);
   }
   return result;

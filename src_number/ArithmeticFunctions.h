@@ -249,7 +249,7 @@ bool IsPowerModulo(T const &t, T const &x, T const &m) {
     if (y == target) {
       return true;
     }
-    y = ResInt(T(y * xr), m);
+    y = ResInt(y * xr, m);
   }
   return false;
 }

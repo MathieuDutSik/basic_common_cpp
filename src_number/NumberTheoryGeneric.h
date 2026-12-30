@@ -261,8 +261,7 @@ T chinese_remainder_theorem(std::vector<T> const &a, std::vector<T> const &m) {
   }
 #ifdef SANITY_CHECK_NB_THEORY_GENERIC
   for (size_t i = 0; i < siz; i++) {
-    T diff = x - a[i];
-    T res = ResInt(diff, m[i]);
+    T res = ResInt(x - a[i], m[i]);
     if (res != 0) {
       std::cerr << "NTG: a=";
       for (auto &val : a) {
