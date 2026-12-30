@@ -1,4 +1,4 @@
-PROGRAM		= Test_RingDescriptions Test_ImagQuadRing
+PROGRAM		= Test_RingDescriptions Test_ImagQuadRing Test_EuclideanRings
 
 OBJECTS		= $(PROGRAM:%=%.o)
 
@@ -8,7 +8,7 @@ NOLINKFLAG 	= -c
 CDEPS           = -MMD -MP
 OUTPUTFLAG 	= -o
 
-CLOCAL          = -I../src_basic -I../src_number -I../src_matrix -I.
+CLOCAL          = -I../src_basic -I../src_number -I../src_matrix -I../src_comb -I.
 CFLAGS 		= -I$(GMP_INCDIR) -I$(EIGEN_PATH) -I$(BOOST_INCDIR)
 # the tests run with the invariant checks of the headers
 CDEBUG 		= -DSANITY_CHECK

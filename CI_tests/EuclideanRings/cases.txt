@@ -1,0 +1,17 @@
+# The rings whose Euclidean division, Hermite normal form and
+# factorization Test_EuclideanRings checks (src_number_param), one per
+# line: see the comment of the program.
+integer
+polynomial 2
+polynomial 7
+# the norm-Euclidean imaginary quadratic integers
+imagquad -3
+imagquad -4
+imagquad -7
+imagquad -8
+imagquad -11
+# class number 1, not Euclidean
+imagquad -19
+imagquad -43
+imagquad -67
+imagquad -163

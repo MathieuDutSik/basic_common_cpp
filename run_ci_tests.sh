@@ -94,9 +94,10 @@ run_step "Test_PracticalInf" ./src_number/Test_PracticalInf
 run_step "Test_PrintStaticInfo" ./src_number/Test_PrintStaticInfo
 
 run_step "Build Parametrized Number Tests" make -C src_number_param \
-  Test_RingDescriptions Test_ImagQuadRing
+  Test_RingDescriptions Test_ImagQuadRing Test_EuclideanRings
 run_step "Test_RingDescriptions" ./src_number_param/Test_RingDescriptions CI_tests/RingDescriptions/cases.txt
 run_step "Test_ImagQuadRing" ./src_number_param/Test_ImagQuadRing CI_tests/ImagQuadRing/cases.txt
+run_step "Test_EuclideanRings" ./src_number_param/Test_EuclideanRings CI_tests/EuclideanRings/cases.txt
 
 run_step "Build Matrix Tests" make -C src_matrix \
   Test_MatrixInverse \

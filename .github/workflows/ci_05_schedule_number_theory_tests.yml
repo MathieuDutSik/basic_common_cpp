@@ -171,3 +171,12 @@ jobs:
         cd src_number_param
         make Test_ImagQuadRing
         ./Test_ImagQuadRing ../CI_tests/ImagQuadRing/cases.txt
+    # the Euclidean, Hermite and factorial rings (Z, F_p[x], the imaginary
+    # quadratic integers of class number 1): the division, the gcd, the
+    # row Hermite normal form and its uniqueness, the factorization and the
+    # splitting law, on the rings of CI_tests/EuclideanRings/cases.txt
+    - name: Test_EuclideanRings
+      run: |
+        cd src_number_param
+        make Test_EuclideanRings
+        ./Test_EuclideanRings ../CI_tests/EuclideanRings/cases.txt
