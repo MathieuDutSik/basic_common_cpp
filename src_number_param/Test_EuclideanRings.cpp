@@ -7,6 +7,7 @@
 #include "RingDescription.h"
 #include "RingEuclidean.h"
 #include "ImagQuadIntegers.h"
+#include "RealQuadIntegers.h"
 #include "MAT_MatrixRing.h"
 #include "MAT_MatrixHermiteRing.h"
 #include "MAT_MatrixInt.h"
@@ -34,6 +35,8 @@
     imagquad D       the imaginary quadratic integers of discriminant D:
                      ImagQuadEuclideanRing for D = -3, -4, -7, -8, -11, and
                      ImagQuadFactorialRing for the nine D of class number 1
+    realquad D       RealQuadEuclideanRing, the real quadratic integers of
+                     discriminant D, for the 16 norm-Euclidean D
 
   Every result is checked against its definition or an independent
   computation:
@@ -54,7 +57,9 @@
     are those of the splitting law (the roots of the
     minimal polynomial of omega modulo l, by trial), the inert l have no
     element of norm l (a search), and the two descriptions agree for the
-    Euclidean D.
+    Euclidean D; for the real quadratic integers the primes dividing l
+    follow the splitting law, the fundamental unit is that of a table,
+    and the normal form is the same for the +-eps^k x.
  */
 
 struct TestContext {
@@ -531,6 +536,115 @@ template <typename T> int ProcessImagQuad(int const &D) {
   return n_error;
 }
 
+/*
+  The real quadratic integers: the fundamental unit against a table, the
+  normal form of the associates +-eps^k x, and the splitting law.
+ */
+template <typename T> int ProcessRealQuadRing(int const &D) {
+  using R = RealQuadEuclideanRing<T>;
+  using Elt = typename R::Elt;
+  static_assert(EuclideanRingDescription<R>);
+  static_assert(HermiteRingDescription<R>);
+  static_assert(FactorialRingDescription<R>);
+  R ring(D);
+  TestContext ctx{"realquad D=" + std::to_string(D), 0,
+                  std::mt19937_64(static_cast<uint64_t>(D))};
+  EltGen<R> rnd = [&]() -> Elt {
+    return {UniversalScalarConversion<T, int64_t>(ctx.rand_int(-12, 12)),
+            UniversalScalarConversion<T, int64_t>(ctx.rand_int(-12, 12))};
+  };
+  int64_t s = (D % 4 == 0) ? 0 : 1;
+  // the fundamental units (u + v sqrt(D)) / 2 of the tables of the
+  // literature, e.g. 170 + 39 sqrt(19) for D = 76
+  std::vector<std::vector<int64_t>> l_unit_table{
+      {5, 1, 1},    {8, 2, 1},     {12, 4, 1},   {13, 3, 1},
+      {17, 8, 2},   {21, 5, 1},    {24, 10, 2},  {28, 16, 3},
+      {29, 5, 1},   {33, 46, 8},   {37, 12, 2},  {41, 64, 10},
+      {44, 20, 3},  {57, 302, 40}, {73, 2136, 250}, {76, 340, 39}};
+  bool found = false;
+  for (auto const &e : l_unit_table) {
+    if (e[0] == D) {
+      found = true;
+      Elt eps{UniversalScalarConversion<T, int64_t>((e[1] - s * e[2]) / 2),
+              UniversalScalarConversion<T, int64_t>(e[2])};
+      if (!EEqual(ring.eps, eps, ring)) {
+        ctx.fail("the fundamental unit is not that of the table");
+      }
+    }
+  }
+  if (!found) {
+    ctx.fail("no fundamental unit in the table");
+  }
+  if (!EIsUnit(ring.eps, ring) ||
+      !EEqual(EMul(ring.eps, ring.eps_inv, ring), EOne(ring), ring)) {
+    ctx.fail("eps is not a unit of inverse eps_inv");
+  }
+  // the normal form of the associates
+  for (int iter = 0; iter < 300; iter++) {
+    Elt x = rnd();
+    if (EIsZero(x, ring)) {
+      continue;
+    }
+    Elt nx = ENormalForm(x, ring);
+    if (!EEqual(EUnitNormal(nx, ring), EOne(ring), ring)) {
+      ctx.fail("the normal form is not in normal form");
+    }
+    int64_t k = ctx.rand_int(-4, 4);
+    Elt y = x;
+    for (int64_t i = 0; i < k; i++) {
+      y = EMul(ring.eps, y, ring);
+    }
+    for (int64_t i = 0; i < -k; i++) {
+      y = EMul(ring.eps_inv, y, ring);
+    }
+    if (ctx.rand_int(0, 1) == 1) {
+      y = ENeg(y, ring);
+    }
+    if (!EEqual(ENormalForm(y, ring), nx, ring)) {
+      ctx.fail("the normal form differs for +-eps^k x");
+    }
+  }
+  // the splitting law
+  int64_t p = (D % 4 == 0) ? -D / 4 : (1 - D) / 4;
+  for (int64_t l = 2; l < 400; l++) {
+    if (!IsPrime(l)) {
+      continue;
+    }
+    size_t n_root = 0;
+    for (int64_t r = 0; r < l; r++) {
+      if ((((r * r - s * r + p) % l) + l) % l == 0) {
+        n_root += 1;
+      }
+    }
+    bool ramified = (D % l == 0);
+    T l_T = UniversalScalarConversion<T, int64_t>(l);
+    std::vector<Elt> l_prime = ring.primes_dividing_rational_prime(l_T);
+    size_t n_expected = (n_root == 2) ? 2 : 1;
+    if (l_prime.size() != n_expected || ramified != (n_root == 1)) {
+      ctx.fail("the primes dividing " + std::to_string(l));
+      continue;
+    }
+    RingFactorization<Elt> fac = EFactorize(Elt{l_T, T(0)}, ring);
+    size_t e_expected = ramified ? 2 : 1;
+    if (fac.factors.size() != n_expected) {
+      ctx.fail("wrong factorization of " + std::to_string(l));
+      continue;
+    }
+    for (auto const &[pi, e] : fac.factors) {
+      T n_expected_pi = (n_root == 0) ? T(l_T * l_T) : l_T;
+      if (e != e_expected || T_abs(ring.norm(pi)) != n_expected_pi) {
+        ctx.fail("wrong prime above " + std::to_string(l));
+      }
+    }
+  }
+  CheckEuclidean(ring, rnd, ctx);
+  CheckHermite(ring, rnd, ctx);
+  CheckFactorial(ring, rnd, ctx);
+  std::cerr << ctx.label << " T=" << (std::is_same_v<T, mpz_class> ? "mpz" : "other")
+            << " n_error=" << ctx.n_error << "\n";
+  return ctx.n_error;
+}
+
 int main(int argc, char *argv[]) {
   try {
     if (argc != 2) {
@@ -571,6 +685,13 @@ int main(int argc, char *argv[]) {
         n_error += ProcessImagQuad<mpz_class>(D);
 #ifdef ENABLE_FLINT_SUPPORT
         n_error += ProcessImagQuad<fmpz_class>(D);
+#endif
+      } else if (kind == "realquad") {
+        int D;
+        iss >> D;
+        n_error += ProcessRealQuadRing<mpz_class>(D);
+#ifdef ENABLE_FLINT_SUPPORT
+        n_error += ProcessRealQuadRing<fmpz_class>(D);
 #endif
       } else {
         std::cerr << "Test_EuclideanRings: unknown case " << kind << "\n";

@@ -15,3 +15,20 @@ imagquad -19
 imagquad -43
 imagquad -67
 imagquad -163
+# the norm-Euclidean real quadratic integers
+realquad 5
+realquad 8
+realquad 12
+realquad 13
+realquad 17
+realquad 21
+realquad 24
+realquad 28
+realquad 29
+realquad 33
+realquad 37
+realquad 41
+realquad 44
+realquad 57
+realquad 73
+realquad 76
