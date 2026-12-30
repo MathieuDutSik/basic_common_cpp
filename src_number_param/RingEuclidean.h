@@ -46,11 +46,17 @@
     positive pivots and the residues in [0, |b|).
 
   - A factorial (unique factorization) ring (FactorialRingDescription)
-    has EIsUnit(a, R), EUnitNormal(a, R) and the factorization of a
-    nonzero a, EFactorize(a, R) = {unit, factors}: a = unit * prod p^e for
-    the pairs (p, e) of factors, the p prime, in normal form (EUnitNormal
-    is 1), pairwise distinct, e >= 1. It is unique up to the order of the
-    factors.
+    has EIsUnit(a, R), EUnitNormal(a, R), the primality test EIsPrime(a, R)
+    and the factorization of a nonzero a, EFactorize(a, R) = {unit,
+    factors}: a = unit * prod p^e for the pairs (p, e) of factors, the p
+    prime, in normal form (EUnitNormal is 1), pairwise distinct, e >= 1.
+    It is unique up to the order of the factors.
+    EIsPrime(a, R) is whether a is prime: a is neither 0 nor a unit, and
+    a | b c implies a | b or a | c. In a factorial ring these are the
+    irreducible elements, and a is prime iff EFactorize(a, R) is one
+    factor of exponent 1. EIsPrime is separate because testing primality
+    is often much faster than factoring: in Z by Miller-Rabin, in O_K by
+    the primality of the norm.
 
   The descriptions: the integers IntegerRing<T> (below) and the
   polynomials over a field PolynomialRing<K> are Euclidean and have the
@@ -118,6 +124,7 @@ concept FactorialRingDescription =
     requires(R const &r, typename R::Elt const &a) {
       { EIsUnit(a, r) } -> std::same_as<bool>;
       { EUnitNormal(a, r) } -> std::same_as<typename R::Elt>;
+      { EIsPrime(a, r) } -> std::same_as<bool>;
       { EFactorize(a, r) } -> std::same_as<RingFactorization<typename R::Elt>>;
     };
 
@@ -162,7 +169,8 @@ EFactorizationProduct(RingFactorization<typename R::Elt> const &fac,
   Z, its elements those of an integer type T (mpz_class, fmpz_class, ...)
   and its operations those of T. The division and the representatives are
   those of the residue in [0, |b|), the normal form is the absolute value,
-  and the factorization that of FactorsIntMap.
+  the primality IsPrime of |a| and the factorization that of
+  FactorsIntMap.
  */
 template <typename T> struct IntegerRing {
   using Elt = T;
@@ -219,6 +227,10 @@ template <typename T> T EEuclideanSize(T const &a, IntegerRing<T> const &) {
 }
 template <typename T> T EUnitNormal(T const &a, IntegerRing<T> const &) {
   return (a < 0) ? T(-1) : T(1);
+}
+template <typename T> bool EIsPrime(T const &a, IntegerRing<T> const &) {
+  T abs_a = T_abs(a);
+  return abs_a > 1 && IsPrime(abs_a);
 }
 template <typename T>
 RingFactorization<T> EFactorize(T const &a, IntegerRing<T> const &ring) {

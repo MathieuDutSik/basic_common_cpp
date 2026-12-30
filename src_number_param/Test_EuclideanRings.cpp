@@ -47,9 +47,11 @@
     same H for V M and for M with redundant rows, V invertible random
     (the uniqueness); for Z the H of ComputeRowHermiteNormalForm;
   - the factorization: the product is the element, the factors are
-    normalized, distinct and prime, and the factorization of a b is the
-    union of those of a and b; for the imaginary quadratic integers the
-    primes above l are those of the splitting law (the roots of the
+    normalized, distinct and prime (EIsPrime), the elements for which
+    EIsPrime holds are those of one factor of exponent 1, and the
+    factorization of a b is the union of those of a and b; for the
+    imaginary quadratic integers the primes dividing a rational prime l
+    are those of the splitting law (the roots of the
     minimal polynomial of omega modulo l, by trial), the inert l have no
     element of norm l (a search), and the two descriptions agree for the
     Euclidean D.
@@ -270,13 +272,11 @@ void CheckHermite(R const &ring, EltGen<R> const &rnd, TestContext &ctx) {
 }
 
 /*
-  The factorization; is_prime is the independent test of the primality of
-  a normalized element.
+  The factorization and the primality test EIsPrime, against each other
+  and against the definition.
  */
 template <FactorialRingDescription R>
-void CheckFactorial(R const &ring, EltGen<R> const &rnd,
-                    std::function<bool(typename R::Elt const &)> const &is_prime,
-                    TestContext &ctx) {
+void CheckFactorial(R const &ring, EltGen<R> const &rnd, TestContext &ctx) {
   using Elt = typename R::Elt;
   using Fac = RingFactorization<Elt>;
   // the factors of fac, each e times as one list
@@ -326,7 +326,7 @@ void CheckFactorial(R const &ring, EltGen<R> const &rnd,
       if (e == 0 || !EEqual(EUnitNormal(p, ring), EOne(ring), ring)) {
         ctx.fail("a factor is not normalized, or of exponent 0");
       }
-      if (!is_prime(p)) {
+      if (!EIsPrime(p, ring)) {
         ctx.fail("a factor is not prime");
       }
       for (size_t j = 0; j < i; j++) {
@@ -334,6 +334,10 @@ void CheckFactorial(R const &ring, EltGen<R> const &rnd,
           ctx.fail("a prime is repeated");
         }
       }
+    }
+    bool single = fa.factors.size() == 1 && fa.factors[0].second == 1;
+    if (EIsPrime(a, ring) != single) {
+      ctx.fail("EIsPrime disagrees with the factorization");
     }
     Fac fb = EFactorize(b, ring);
     Fac fab = EFactorize(EMul(a, b, ring), ring);
@@ -357,13 +361,10 @@ template <typename T> int ProcessInteger() {
   EltGen<R> rnd = [&]() -> T { return UniversalScalarConversion<T, int64_t>(ctx.rand_int(-60, 60)); };
   CheckEuclidean(ring, rnd, ctx);
   CheckHermite(ring, rnd, ctx);
-  std::function<bool(T const &)> is_prime = [](T const &p) -> bool {
-    return p > 1 && IsPrime(p);
-  };
   EltGen<R> rnd_big = [&]() -> T {
     return UniversalScalarConversion<T, int64_t>(ctx.rand_int(-1000000, 1000000));
   };
-  CheckFactorial(ring, rnd_big, is_prime, ctx);
+  CheckFactorial(ring, rnd_big, ctx);
   // the normal form of ComputeRowHermiteNormalForm
   for (int iter = 0; iter < 200; iter++) {
     size_t nr = static_cast<size_t>(ctx.rand_int(1, 5));
@@ -416,10 +417,9 @@ int ProcessPolynomial(T_small_prime const &p) {
 }
 
 /*
-  The checks proper to the imaginary quadratic integers: the primes above
-  l against the roots modulo l found by trial, the inert l without an
-  element of norm l, and the factors prime (of norm a prime, or the square
-  of an inert prime).
+  The checks proper to the imaginary quadratic integers: the primes
+  dividing a rational prime l against the roots modulo l found by trial,
+  and the inert l without an element of norm l.
  */
 template <typename T, bool E> int ProcessImagQuadRing(int const &D) {
   using R = ImagQuadIntegers<T, E>;
@@ -450,21 +450,6 @@ template <typename T, bool E> int ProcessImagQuadRing(int const &D) {
     }
     return false;
   };
-  std::function<bool(Elt const &)> is_prime = [&](Elt const &x) -> bool {
-    T n = ring.norm(x);
-    if (n > 1 && IsPrime(n)) {
-      return true;
-    }
-    // the square of a rational prime l without an element of norm l
-    for (auto const &kv : FactorsIntMap(n)) {
-      if (kv.second != 2 || n != kv.first * kv.first) {
-        return false;
-      }
-      int64_t l = UniversalScalarConversion<int64_t, T>(kv.first);
-      return !has_norm(l);
-    }
-    return false;
-  };
   // the splitting law
   for (int64_t l = 2; l < 400; l++) {
     if (!IsPrime(l)) {
@@ -480,7 +465,7 @@ template <typename T, bool E> int ProcessImagQuadRing(int const &D) {
     }
     bool ramified = (D % l == 0);
     T l_T = UniversalScalarConversion<T, int64_t>(l);
-    std::vector<Elt> l_prime = ring.primes_above(l_T);
+    std::vector<Elt> l_prime = ring.primes_dividing_rational_prime(l_T);
     size_t n_expected = (n_root == 2) ? 2 : 1;
     if (l_prime.size() != n_expected) {
       ctx.fail("wrong number of primes above " + std::to_string(l));
@@ -509,7 +494,7 @@ template <typename T, bool E> int ProcessImagQuadRing(int const &D) {
     CheckEuclidean(ring, rnd, ctx);
   }
   CheckHermite(ring, rnd, ctx);
-  CheckFactorial(ring, rnd, is_prime, ctx);
+  CheckFactorial(ring, rnd, ctx);
   // the two descriptions agree
   if constexpr (E) {
     ImagQuadFactorialRing<T> ring_f(D);

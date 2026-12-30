@@ -84,16 +84,25 @@
   - ECanonicalDivRem(a, b): the representative of a modulo b O_K is its
     reduction on the Hermite basis (e1, f1), (0, e2) of the lattice b O_K
     of Z^2, with 0 <= f1 < e2: the r = (x, y) with 0 <= x < e1, 0 <= y < e2;
-  - EFactorize: for every rational prime l dividing N(a), the primes above
-    l in normal form, with their valuations in a by exact divisions.
+  - EIsPrime: by the primality of the norm (see EIsPrime below);
+  - EFactorize: for every rational prime l dividing N(a), the primes
+    dividing l (primes_dividing_rational_prime) in normal form, with
+    their valuations in a by exact divisions.
+
+  The rings of class number > 1 cannot be built: the constructor accepts
+  only the D listed above, and throws otherwise. Two more checks are
+  unconditional, since they are cheap and are what would break first for
+  a non principal ring: every prime ideal containing l has a generator
+  of norm l, and the cofactor of the factorization is a unit.
 
   EFactorize is the same for the two descriptions. It uses only that O_K
   is principal, never the Euclidean division:
   - If a prime pi divides a, then N(pi) divides N(a), and N(pi) is l or
     l^2 for the rational prime l below pi. So the primes dividing a are the
-    primes above the l dividing N(a).
-  - The primes above l are found from the roots r of x^2 - s x + p modulo
-    l. Without roots, l is inert and l itself is the prime. Otherwise the
+    primes dividing the rational primes l that divide N(a). The primes
+    dividing l are also called the primes "above" l.
+  - The primes dividing l are found from the roots r of x^2 - s x + p
+    modulo l. Without roots, l is inert and l itself is the prime. Otherwise the
     ideal I = (l, omega - r) has norm l, and the prime is a generator of
     I, with its conjugate if l splits (two roots).
   - Such a generator is a shortest vector of the lattice I of Z^2. Every
@@ -300,13 +309,13 @@ template <typename T, bool euclidean> struct ImagQuadIntegers {
     l_v.push_back({mul(x, Elt{T(0), T(1)}), std::move(c1)});
   }
   /*
-    The primes above the rational prime l in normal form, sorted: one if
-    l is inert (l itself) or ramified, two if it splits. The roots r of
-    x^2 - s x + p modulo l: r = (s + delta) / 2 with delta^2 = D for l odd,
-    by trial for l = 2; the prime ideal (l, omega - r) is of norm l and has
-    the basis (l, 0), (-r, 1).
+    The roots r of x^2 - s x + p (the minimal polynomial of omega) modulo
+    the rational prime l: r = (s + delta) / 2 with delta^2 = D for l odd,
+    by trial for l = 2. There are 0 roots if l is inert in O_K (l stays
+    prime), 1 if it ramifies (l = u pi^2), 2 if it splits (l = u pi
+    conj(pi), pi and conj(pi) not associate).
    */
-  std::vector<Elt> primes_above(T const &l) const {
+  std::vector<T> roots_modulo(T const &l) const {
     std::vector<T> l_root;
     if (l == 2) {
       for (int r = 0; r <= 1; r++) {
@@ -328,15 +337,6 @@ template <typename T, bool euclidean> struct ImagQuadIntegers {
         }
       }
     }
-    std::vector<Elt> l_prime;
-    if (l_root.empty()) {
-      Elt l_elt{l, T(0)};
-      l_prime.push_back(EMul(EUnitNormal(l_elt, *this), l_elt, *this));
-      return l_prime;
-    }
-    ImagQuadLatticeVector<T> v1{{l, T(0)}, {}};
-    ImagQuadLatticeVector<T> v2{{-l_root[0], T(1)}, {}};
-    Elt pi = shortest_vector(v1, v2).v;
 #ifdef SANITY_CHECK_IMAG_QUAD_INTEGERS
     for (auto const &r : l_root) {
       if (ResInt(T(r * r - s * r + p), l) != 0) {
@@ -345,12 +345,38 @@ template <typename T, bool euclidean> struct ImagQuadIntegers {
         throw TerminalException{1};
       }
     }
+#endif
+    return l_root;
+  }
+  /*
+    The prime elements of O_K dividing the rational prime l, in normal
+    form and sorted. In number theory these are the primes "above" l: the
+    generators of the prime ideals containing l, the prime ideals of the
+    factorization l O_K = prod P_i^e_i.
+    - No root modulo l: l is inert, and l itself is the only one.
+    - A root r: the prime ideal P = (l, omega - r), of norm l and of basis
+      (l, 0), (-r, 1) in Z^2, has as generator a shortest vector pi of
+      this lattice (see the top of the file). Its conjugate is the second
+      prime if there are 2 roots.
+    That pi has norm l is the principality of P: the check is
+    unconditional, it is the step that fails for a class number > 1.
+   */
+  std::vector<Elt> primes_dividing_rational_prime(T const &l) const {
+    std::vector<T> l_root = roots_modulo(l);
+    std::vector<Elt> l_prime;
+    if (l_root.empty()) {
+      Elt l_elt{l, T(0)};
+      l_prime.push_back(EMul(EUnitNormal(l_elt, *this), l_elt, *this));
+      return l_prime;
+    }
+    ImagQuadLatticeVector<T> v1{{l, T(0)}, {}};
+    ImagQuadLatticeVector<T> v2{{-l_root[0], T(1)}, {}};
+    Elt pi = shortest_vector(std::move(v1), std::move(v2)).v;
     if (norm(pi) != l) {
-      std::cerr << "ImagQuadIntegers: the ideal above " << l
+      std::cerr << "ImagQuadIntegers: the prime ideal above " << l
                 << " is not principal, D=" << D << "\n";
       throw TerminalException{1};
     }
-#endif
     l_prime.push_back(EMul(EUnitNormal(pi, *this), pi, *this));
     if (l_root.size() == 2) {
       Elt pi_c = conj(pi);
@@ -534,45 +560,65 @@ RingGcdEx<std::pair<T, T>> EGcdEx(std::pair<T, T> const &a,
   return {std::move(g.v), std::move(s_elt), std::move(t_elt),
           std::move(u_elt), std::move(v_elt)};
 }
+/*
+  Whether a is a prime of O_K. Let n = N(a). If n is a prime l, then a O_K
+  is a prime ideal (of prime norm) and a is prime. Otherwise a is prime
+  iff it is an associate of an inert rational prime l, that is iff
+  n = l^2 with l prime and without root modulo l. No factorization is
+  needed: only the primality of n or of its square root.
+ */
+template <typename T, bool E>
+bool EIsPrime(std::pair<T, T> const &a, ImagQuadIntegers<T, E> const &R) {
+  T n = R.norm(a);
+  if (n <= 1) {
+    return false;
+  }
+  if (IsPrime(n)) {
+    return true;
+  }
+  std::optional<T> opt = UniversalSquareRoot(n);
+  if (!opt || !IsPrime(*opt)) {
+    return false;
+  }
+  return R.roots_modulo(*opt).empty();
+}
+/*
+  The factorization: the cofactor starts as a, and is divided by every
+  prime pi dividing a rational prime l | N(a) as long as pi divides it
+  (see the top of the file for why these are all the primes dividing a).
+  At the end the cofactor has norm 1: it is the unit of the factorization.
+ */
 template <typename T, bool E>
 RingFactorization<std::pair<T, T>>
 EFactorize(std::pair<T, T> const &a, ImagQuadIntegers<T, E> const &R) {
   using Elt = std::pair<T, T>;
   T n = R.norm(a);
-#ifdef SANITY_CHECK_IMAG_QUAD_INTEGERS
   if (n == 0) {
     std::cerr << "ImagQuadIntegers: the factorization of 0\n";
     throw TerminalException{1};
   }
-#endif
-  RingFactorization<Elt> fac{a, {}};
-  if (n == 1) {
-    return fac;
-  }
-  // The same for the two descriptions: see the top of the file.
-  for (auto const &kv : FactorsIntMap(n)) {
-    for (auto &pi : R.primes_above(kv.first)) {
-      size_t e = 0;
-      while (true) {
-        std::optional<Elt> opt = R.divide(fac.unit, pi);
-        if (!opt) {
-          break;
+  Elt cofactor = a;
+  std::vector<std::pair<Elt, size_t>> factors;
+  if (n != 1) {
+    for (auto const &kv : FactorsIntMap(n)) {
+      for (auto &pi : R.primes_dividing_rational_prime(kv.first)) {
+        size_t e = 0;
+        while (std::optional<Elt> opt = R.divide(cofactor, pi)) {
+          cofactor = std::move(*opt);
+          e++;
         }
-        fac.unit = std::move(*opt);
-        e++;
-      }
-      if (e > 0) {
-        fac.factors.push_back({std::move(pi), e});
+        if (e > 0) {
+          factors.push_back({std::move(pi), e});
+        }
       }
     }
   }
-#ifdef SANITY_CHECK_IMAG_QUAD_INTEGERS
-  if (R.norm(fac.unit) != 1) {
-    std::cerr << "ImagQuadIntegers: the cofactor of the primes is not a unit\n";
+  if (R.norm(cofactor) != 1) {
+    std::cerr << "ImagQuadIntegers: the cofactor of the primes is not a unit, "
+              << "D=" << R.D << "\n";
     throw TerminalException{1};
   }
-#endif
-  return fac;
+  return {std::move(cofactor), std::move(factors)};
 }
 
 // clang-format off
