@@ -4,6 +4,7 @@
 #define INCLUDE_NUMBER_THEORY_BOOST_CPP_INT
 // clang-format off
 #include "BasicNumberTypes.h"
+#include "NumberTheoryBoostExpression.h"
 #include "NumberTheoryBoostFormat.h"
 #include "ExceptionsFunc.h"
 #include "TemplateTraits.h"

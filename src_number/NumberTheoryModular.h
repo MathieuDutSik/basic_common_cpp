@@ -2,6 +2,7 @@
 #ifndef SRC_NUMBER_NUMBERTHEORYMODULAR_H_
 #define SRC_NUMBER_NUMBERTHEORYMODULAR_H_
 // clang-format off
+#include "ExpressionTemplate.h"
 #include "NumberTheoryGeneric.h"
 #include "QuoIntFcts.h"
 #include <optional>
@@ -117,6 +118,18 @@ int rational_prime_valuation(Tq const &x, Tz const &p) {
 }
 
 template <typename T>
+std::optional<T> exact_integer_root(T const &x, size_t r);
+
+// the expression is evaluated (ExpressionTemplate.h). Declared before the
+// definition below, which calls exact_integer_root(-x, r): the expressions
+// of boost::multiprecision are not in the global namespace, so the overload
+// is not found by argument-dependent lookup when the call is instantiated.
+template <ExpressionTemplate E>
+auto exact_integer_root(E const &x, size_t r) {
+  return exact_integer_root(number_value(x), r);
+}
+
+template <typename T>
 std::optional<T> exact_integer_root(T const &x, size_t r) {
   if (r == 0) {
     return {};
@@ -125,8 +138,7 @@ std::optional<T> exact_integer_root(T const &x, size_t r) {
     if (r % 2 == 0) {
       return {};
     }
-    T mx = -x;
-    std::optional<T> y = exact_integer_root(mx, r);
+    std::optional<T> y = exact_integer_root(-x, r);
     if (!y) {
       return {};
     }

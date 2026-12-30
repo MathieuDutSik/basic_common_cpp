@@ -3,6 +3,7 @@
 #define SRC_NUMBER_QUADRATIC_RESIDUE_H_
 
 // clang-format off
+#include "ExpressionTemplate.h"
 #include "TemplateTraits.h"
 #include "factorizations.h"
 #include "ResidueArithmetic.h"
@@ -295,6 +296,14 @@ std::optional<T> find_quadratic_residue(T const &a_in, T const &m_in) {
   }
   std::map<T, size_t> map = FactorsIntMap(T_abs(m_in));
   return find_quadratic_residue_map(a_in, map);
+}
+
+// find_quadratic_residue(b * b - c, m): an expression is evaluated
+// (ExpressionTemplate.h)
+template <typename A, typename B>
+  requires ExpressionPair<A, B>
+auto find_quadratic_residue(A const &a, B const &m) {
+  return find_quadratic_residue(number_value(a), number_value(m));
 }
 
 template <typename T>

@@ -3,6 +3,7 @@
 #define SRC_NUMBER_NUMBERTHEORYGENERIC_H_
 // clang-format off
 #include "Basic_functions.h"
+#include "ExpressionTemplate.h"
 #include "TemplateTraits.h"
 #include "QuoIntFcts.h"
 #include <vector>
@@ -172,6 +173,13 @@ inline T GcdPair(T const &a, T const &b) {
   return KernelGcdPair(a, b);
 }
 
+// GcdPair(a * c, b * c): an expression is evaluated (ExpressionTemplate.h)
+template <typename A, typename B>
+  requires ExpressionPair<A, B>
+auto GcdPair(A const &a, B const &b) {
+  return GcdPair(number_value(a), number_value(b));
+}
+
 template <typename T>
 requires (!is_mpz_class<T>::value && is_euclidean_domain<T>::value)
 inline T KernelLCMpair(T const &a, T const &b) {
@@ -197,6 +205,13 @@ inline T LCMpair(T const &a, T const &b) {
   return -eLCM;
 }
 
+// LCMpair(a * c, b): an expression is evaluated (ExpressionTemplate.h)
+template <typename A, typename B>
+  requires ExpressionPair<A, B>
+auto LCMpair(A const &a, B const &b) {
+  return LCMpair(number_value(a), number_value(b));
+}
+
 template <typename T> T LCMlist(std::vector<T> const &V) {
   size_t len = V.size();
   T eLCM = V[0];
@@ -213,6 +228,12 @@ template <typename T> std::optional<T> UniversalSquareRoot(T const &val) {
   if (!universal_square_root(ret, val))
     return {};
   return ret;
+}
+
+// UniversalSquareRoot(b * b - a * c): the expression is evaluated
+// (ExpressionTemplate.h)
+template <ExpressionTemplate E> auto UniversalSquareRoot(E const &x) {
+  return UniversalSquareRoot(number_value(x));
 }
 
 /*

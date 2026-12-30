@@ -3,6 +3,7 @@
 #define SRC_NUMBER_ARITHMETICFUNCTIONS_H_
 
 // clang-format off
+#include "ExpressionTemplate.h"
 #include "NumberTheoryCommon.h"
 #include "NumberTheoryModular.h"
 #include "factorizations.h"
@@ -279,6 +280,11 @@ template <typename T> T FundamentalDiscriminant(T const &x) {
   return (ResInt(d, T(4)) == 1) ? d : T(4 * d);
 }
 
+// the expression is evaluated (ExpressionTemplate.h)
+template <ExpressionTemplate E> auto FundamentalDiscriminant(E const &x) {
+  return FundamentalDiscriminant(number_value(x));
+}
+
 template <typename T> bool IsFundamentalDiscriminant(T const &D) {
   T four(4);
   T r = ResInt(D, four);
@@ -325,9 +331,19 @@ template <typename Tint> Tint IntegerSquareRoot(Tint const &a) {
   return lo;
 }
 
+// the expression is evaluated (ExpressionTemplate.h)
+template <ExpressionTemplate E> auto IntegerSquareRoot(E const &x) {
+  return IntegerSquareRoot(number_value(x));
+}
+
 // (-1)^r x, (-1)^e and the floor of a / 2.
 template <typename T> T SignedPower(int r, T const &x) {
   return (r % 2 == 0) ? x : T(-x);
+}
+
+// the expression is evaluated (ExpressionTemplate.h)
+template <ExpressionTemplate E> auto SignedPower(int r, E const &x) {
+  return SignedPower(r, number_value(x));
 }
 inline int MinusOnePower(int e) { return (e % 2 == 0) ? 1 : -1; }
 inline int FloorDiv2(int a) { return (a >= 0) ? a / 2 : -((-a + 1) / 2); }
