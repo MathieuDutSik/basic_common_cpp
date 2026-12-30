@@ -33,9 +33,40 @@
   O_K is factorial iff it is principal iff K has class number 1, which
   holds exactly for D = -3, -4, -7, -8, -11, -19, -43, -67, -163
   (Heegner, Baker, Stark). Among them O_K is Euclidean exactly for
-  D = -3, -4, -7, -8, -11, for the norm (the covering radius of O_K in C is
-  < 1, see ImagQuadRing.h); the four others are Euclidean for no function
-  (Motzkin: they have no universal side divisor). Hence two descriptions:
+  D = -3, -4, -7, -8, -11, and then for the norm; the four others are
+  Euclidean for no function at all.
+
+  The norm is a Euclidean function for the five D. This is classical:
+  Hardy and Wright, An Introduction to the Theory of Numbers, section 14.7
+  (Euclidean quadratic fields), and the survey F. Lemmermeyer, The
+  Euclidean algorithm in algebraic number fields, Expo. Math. 13 (1995)
+  385-416. The proof is short. For a, b in O_K, b != 0, let q in O_K be
+  nearest to a / b in C. Then
+    N(a - q b) = N(b) N(a / b - q) <= rho^2 N(b),
+  with rho the covering radius of the lattice O_K of C, the largest
+  distance from a point of C to O_K. rho is the circumradius of the
+  triangle (0, 1, omega) (of the rectangle for s = 0), and
+    rho^2 = (1 + p) / 4               for s = 0 (D = -4: 1/2, D = -8: 3/4),
+    rho^2 = (|D| + 1)^2 / (16 |D|)    for s = 1 (D = -3: 1/3, D = -7: 4/7,
+                                                   D = -11: 9/11),
+  see ImagQuadRing::covering_radius_squared. In the five cases rho^2 < 1,
+  so N(a - q b) < N(b). Conversely rho^2 >= 1 for every other D (D = -20:
+  3/2, D = -15: 16/15, D = -19: 25/19, and rho grows with |D|). The norm
+  is then not Euclidean: take x the deep hole of ImagQuadRing::deep_hole,
+  b a nonzero integer with x b in O_K, and a = x b. Then
+  N(a - q b) = N(b) N(x - q) >= rho^2 N(b) >= N(b) for all q.
+
+  The four others are Euclidean for no function. This is Motzkin, The
+  Euclidean algorithm, Bull. Amer. Math. Soc. 55 (1949) 1142-1146. A
+  Euclidean ring that is not a field has a universal side divisor: an
+  element u, neither 0 nor a unit, such that every class modulo u holds 0
+  or a unit. One takes u of least Euclidean size among the non units. Here
+  the units are +1 and -1, so O_K / u O_K has at most 3 elements and
+  N(u) = |O_K / u O_K| is 2 or 3. But for D = -19, -43, -67, -163 we have
+  D = 5 mod 8 and D = 2 mod 3, so 2 and 3 are inert. Hence no element has
+  norm 2 or 3.
+
+  Hence two descriptions:
 
   - ImagQuadEuclideanRing<T> (ImagQuadIntegers<T, true>), D one of the
     five: EDivRem is the division by the nearest integer of the quotient
@@ -53,10 +84,27 @@
   - ECanonicalDivRem(a, b): the representative of a modulo b O_K is its
     reduction on the Hermite basis (e1, f1), (0, e2) of the lattice b O_K
     of Z^2, with 0 <= f1 < e2: the r = (x, y) with 0 <= x < e1, 0 <= y < e2;
-  - EFactorize: for every prime l dividing N(a), the primes above l in
-    normal form (l if l is inert; the generator of (l, omega - r), r a root
-    of x^2 - s x + p modulo l, and its conjugate if l splits), with their
-    valuations by exact divisions.
+  - EFactorize: for every rational prime l dividing N(a), the primes above
+    l in normal form, with their valuations in a by exact divisions.
+
+  EFactorize is the same for the two descriptions. It uses only that O_K
+  is principal, never the Euclidean division:
+  - If a prime pi divides a, then N(pi) divides N(a), and N(pi) is l or
+    l^2 for the rational prime l below pi. So the primes dividing a are the
+    primes above the l dividing N(a).
+  - The primes above l are found from the roots r of x^2 - s x + p modulo
+    l. Without roots, l is inert and l itself is the prime. Otherwise the
+    ideal I = (l, omega - r) has norm l, and the prime is a generator of
+    I, with its conjugate if l splits (two roots).
+  - Such a generator is a shortest vector of the lattice I of Z^2. Every
+    nonzero x in I has N(I) = l dividing N(x), since I divides x O_K. A
+    generator has norm l, so the shortest vectors have norm l. Any x in I
+    of norm l generates I, since x O_K is inside I with the same index l
+    in O_K.
+  In the Euclidean case the generator could also be computed as
+  EGcd(l, omega - r). It is the same prime up to a unit, and both are
+  then normalized by EUnitNormal. The test Test_EuclideanRings checks
+  that the factorizations of the two descriptions agree.
  */
 
 // The lattice vector v of Z^2 (an element of O_K) with the coordinates
@@ -144,7 +192,7 @@ template <typename T, bool euclidean> struct ImagQuadIntegers {
       throw TerminalException{1};
     }
 #endif
-    return *opt;
+    return std::move(*opt);
   }
   // floor(a / n), n > 0
   static T floor_div(T const &a, T const &n) { return (a - ResInt(a, n)) / n; }
@@ -378,7 +426,7 @@ std::pair<T, T> EUnitNormal(std::pair<T, T> const &x,
   for (auto const &u : R.l_unit) {
     std::pair<T, T> ux = R.mul(u, x);
     if (best < ux) {
-      best = ux;
+      best = std::move(ux);
       best_u = u;
     }
   }
@@ -395,8 +443,10 @@ ECanonicalDivRem(std::pair<T, T> const &a, std::pair<T, T> const &b,
   T x = ResInt(a.first, P.v.first);
   T k = (a.first - x) / P.v.first;
   T y = ResInt(T(a.second - k * P.v.second), Q.v.second);
-  std::pair<T, T> rem{x, y};
-  return {R.exact_divide(R.sub(a, rem), b), rem};
+  using Elt = std::pair<T, T>;
+  Elt rem{std::move(x), std::move(y)};
+  Elt q = R.exact_divide(R.sub(a, rem), b);
+  return {std::move(q), std::move(rem)};
 }
 /*
   The division by the nearest integer q of a / b = a conj(b) / N(b) =
@@ -416,12 +466,12 @@ RingDivision<std::pair<T, T>> EDivRem(std::pair<T, T> const &a,
   Elt num = R.mul(a, R.conj(b));
   std::optional<RingDivision<Elt>> best;
   T best_norm(0);
-  auto f_try = [&](Elt const &q) -> void {
+  auto f_try = [&](Elt q) -> void {
     Elt r = R.sub(a, R.mul(q, b));
     T nr = R.norm(r);
     if (!best || nr < best_norm) {
-      best = RingDivision<Elt>{q, r};
-      best_norm = nr;
+      best = RingDivision<Elt>{std::move(q), std::move(r)};
+      best_norm = std::move(nr);
     }
   };
   if (R.s == 0) {
@@ -443,8 +493,9 @@ RingDivision<std::pair<T, T>> EDivRem(std::pair<T, T> const &a,
     throw TerminalException{1};
   }
 #endif
-  return *best;
+  return std::move(*best);
 }
+// The norm, a Euclidean function for the five D: see the proof at the top.
 template <typename T>
 T EEuclideanSize(std::pair<T, T> const &a,
                  ImagQuadIntegers<T, true> const &R) {
@@ -480,7 +531,8 @@ RingGcdEx<std::pair<T, T>> EGcdEx(std::pair<T, T> const &a,
     throw TerminalException{1};
   }
 #endif
-  return {g.v, s_elt, t_elt, u_elt, v_elt};
+  return {std::move(g.v), std::move(s_elt), std::move(t_elt),
+          std::move(u_elt), std::move(v_elt)};
 }
 template <typename T, bool E>
 RingFactorization<std::pair<T, T>>
@@ -497,19 +549,20 @@ EFactorize(std::pair<T, T> const &a, ImagQuadIntegers<T, E> const &R) {
   if (n == 1) {
     return fac;
   }
+  // The same for the two descriptions: see the top of the file.
   for (auto const &kv : FactorsIntMap(n)) {
-    for (auto const &pi : R.primes_above(kv.first)) {
+    for (auto &pi : R.primes_above(kv.first)) {
       size_t e = 0;
       while (true) {
         std::optional<Elt> opt = R.divide(fac.unit, pi);
         if (!opt) {
           break;
         }
-        fac.unit = *opt;
+        fac.unit = std::move(*opt);
         e++;
       }
       if (e > 0) {
-        fac.factors.push_back({pi, e});
+        fac.factors.push_back({std::move(pi), e});
       }
     }
   }
