@@ -7,6 +7,9 @@
 #include "ResidueQuotient.h"
 #include "TypeConversion.h"
 #include "rational.h"
+#include "RustHash.h"
+#include <array>
+#include <bit>
 #include <cstdint>
 #include <iostream>
 #include <limits>
@@ -489,24 +492,29 @@ inline TryIntGen<Pol> CanonicalizationUnit(TryIntGen<Pol> const &eVal) {
   return TryIntGen<Pol>(1);
 }
 
-// The hash of the value. It is the hash of NumberTheoryGmp.h for mpz_class,
-// the low 64 bits of the absolute value, so that a hashed container of
+// The hashing (RustHash.h): the value written as rust_hash_mpz
+// (NumberTheoryGmp.h) writes it as an mpz_class, its sign times its number
+// of 64-bit limbs, then its absolute value, so that a hashed container of
 // try-type vectors is traversed in the same order as the one of the same
 // vectors over mpz_class: a computation run over the try-type then gives
 // the same answer as over mpz_class, also where that answer depends on the
 // order of traversal.
-namespace std {
-template <class Pol> struct hash<TryIntGen<Pol>> {
-  std::size_t operator()(const TryIntGen<Pol> &val) const {
-    int64_t const &v = val.get_const_val();
-    uint64_t u = static_cast<uint64_t>(v);
-    if (v < 0) {
-      u = uint64_t(0) - u;
-    }
-    return static_cast<std::size_t>(u);
+template <class Pol, RustHasher H>
+void rust_hash(TryIntGen<Pol> const &val, H &h) {
+  int64_t const &v = val.get_const_val();
+  if (v == 0) {
+    h.write_i32(0);
+    return;
   }
-};
-}  // namespace std
+  uint64_t u = static_cast<uint64_t>(v);
+  if (v < 0) {
+    u = uint64_t(0) - u;
+  }
+  h.write_i32((v < 0) ? -1 : 1);
+  std::array<uint8_t, sizeof(uint64_t)> bytes =
+      std::bit_cast<std::array<uint8_t, sizeof(uint64_t)>>(u);
+  h.write(bytes.data(), bytes.size());
+}
 
 // clang-format off
 #endif  // SRC_NUMBER_NUMBERTHEORYTRYINT_H_

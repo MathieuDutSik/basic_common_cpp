@@ -5,7 +5,7 @@
 #include "Basic_file.h"
 #include "Basic_string.h"
 #include "Temp_common.h"
-#include "hash_functions.h"
+#include "RustHash.h"
 #include <map>
 #include <optional>
 #include <set>

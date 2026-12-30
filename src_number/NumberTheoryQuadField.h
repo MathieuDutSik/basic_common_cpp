@@ -688,25 +688,13 @@ template <typename T, int d> struct is_implementation_of_Q<QuadField<T, d>> {
   static const bool value = false;
 };
 
-// Hashing function
-
-namespace std {
-template <typename T, int d> struct hash<QuadField<T, d>> {
-  std::size_t operator()(const QuadField<T, d> &x) const {
-    auto combine_hash = [](size_t &seed, size_t new_hash) -> void {
-      seed ^= new_hash + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-    };
-    size_t seed = std::hash<int>()(d);
-    size_t e_hash1 = std::hash<T>()(x.get_const_a());
-    size_t e_hash2 = std::hash<T>()(x.get_const_b());
-    combine_hash(seed, e_hash1);
-    combine_hash(seed, e_hash2);
-    return seed;
-  }
-};
-// clang-format off
-}  // namespace std
-// clang-format on
+// The hashing (RustHash.h): a, then b, of a + b sqrt(d).
+template <typename T, int d, RustHasher H>
+  requires RustHashableWith<T, H>
+void rust_hash(QuadField<T, d> const &x, H &h) {
+  rust_hash(x.get_const_a(), h);
+  rust_hash(x.get_const_b(), h);
+}
 
 // Local typing info
 

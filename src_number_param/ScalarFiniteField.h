@@ -97,6 +97,11 @@ struct FqEltAccess {
   }
 };
 
+// The hashing (RustHash.h): the coefficients, trimmed.
+template <RustHasher H> void rust_hash(FqElt const &a, H &h) {
+  rust_hash(FqEltAccess::coeffs(a), h);
+}
+
 inline FiniteField MakeFiniteField(T_small_prime p, PolyQ const &mu_in) {
   PolyRingQ R = MakePolyRingQ(p);
 #ifdef SANITY_CHECK_FINITE_FIELD
@@ -198,6 +203,7 @@ inline FqElt EPow(FqElt const &a, uint64_t e, FiniteField const &F) {
 }
 
 static_assert(FieldDescription<FiniteField>);
+static_assert(HashableRingDescription<FiniteField>);
 
 // a^(p^k)
 inline FqElt EApply(FrobeniusPower const &s, FqElt a, FiniteField const &F) {
@@ -489,6 +495,7 @@ inline bool EEqual(uint64_t x, uint64_t y, FiniteFieldCodes const &) {
 }
 
 static_assert(FieldDescription<FiniteFieldCodes>);
+static_assert(HashableRingDescription<FiniteFieldCodes>);
 
 /*
   F_q for a small q as tables on the codes: the products of the orbit
@@ -552,6 +559,7 @@ inline bool EIsZero(int x, FqTables const &) { return x == 0; }
 inline bool EEqual(int x, int y, FqTables const &) { return x == y; }
 
 static_assert(FieldDescription<FqTables>);
+static_assert(HashableRingDescription<FqTables>);
 
 // clang-format off
 #endif  // SRC_NUMBER_PARAM_SCALARFINITEFIELD_H_

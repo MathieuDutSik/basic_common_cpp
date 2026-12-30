@@ -15,7 +15,9 @@
 
 // clang-format off
 #include "BasicNumberTypes.h"
+#include "NumberTheoryGmp.h"
 #include "NumberTheoryTryInt.h"
+#include "RustHash.h"
 #include "ResidueQuotient.h"
 #include "Temp_common.h"
 #include "TypeConversion.h"
@@ -1132,28 +1134,30 @@ template <> struct underlying_totally_ordered_ring<fmpq_class> {
   typedef fmpq_class real_type;
 };
 
-// hash functionality
-
-namespace std {
-template <> struct hash<fmpz_class> {
-  std::size_t operator()(const fmpz_class &val) const {
-    const fmpz *a = val.get_fmpz_t();
-    if (fmpz_fits_si(a))
-      return static_cast<std::size_t>(fmpz_get_si(a));
-    // Largest prime below 2^64 keeps the big values spread out.
-    return fmpz_fdiv_ui(a, UWORD(18446744073709551557));
+/*
+  The hashing (RustHash.h). An fmpz is small (an slong, the values of
+  absolute value at most COEFF_MAX) or a pointer to an mpz (the others):
+  flint keeps every small value small, so that the representation is
+  canonical. A small value is written as a tag 0 and the slong, a large
+  one as a tag 1 and the mpz (rust_hash_mpz, NumberTheoryGmp.h). A rational
+  is its numerator, then its denominator.
+ */
+template <RustHasher H> void rust_hash_fmpz(fmpz const *a, H &h) {
+  if (!COEFF_IS_MPZ(*a)) {
+    h.write_u8(0);
+    h.write_i64(static_cast<int64_t>(*a));
+  } else {
+    h.write_u8(1);
+    rust_hash_mpz(COEFF_TO_PTR(*a), h);
   }
-};
-template <> struct hash<fmpq_class> {
-  std::size_t operator()(const fmpq_class &val) const {
-    size_t hash1 = std::hash<fmpz_class>()(val.get_den());
-    size_t hash2 = std::hash<fmpz_class>()(val.get_num());
-    return hash1 + (hash2 << 6) + (hash2 >> 2);
-  }
-};
-// clang-format off
-}  // namespace std
-// clang-format on
+}
+template <RustHasher H> void rust_hash(fmpz_class const &x, H &h) {
+  rust_hash_fmpz(x.get_fmpz_t(), h);
+}
+template <RustHasher H> void rust_hash(fmpq_class const &x, H &h) {
+  rust_hash_fmpz(fmpq_numref(x.get_fmpq_t()), h);
+  rust_hash_fmpz(fmpq_denref(x.get_fmpq_t()), h);
+}
 
 // std::format support, through the operator<<
 

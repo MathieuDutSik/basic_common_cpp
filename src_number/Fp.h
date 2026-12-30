@@ -3,6 +3,7 @@
 #define SRC_NUMBER_FP_H_
 // clang-format off
 #include "TemplateTraits.h"
+#include "RustHash.h"
 #include <iostream>
 #include <limits>
 #include <sstream>
@@ -197,17 +198,12 @@ template <typename Tint, Tint P> struct underlying_ring<Fp<Tint, P>> {
   typedef Tint ring_type;
 };
 
-// hashing function
-
-namespace std {
-template <typename T, T P> struct hash<Fp<T, P>> {
-  std::size_t operator()(const Fp<T, P> &x) const {
-    return std::hash<T>()(x.get_const_num());
-  }
-};
-// clang-format off
-}  // namespace std
-// clang-format on
+// The hashing (RustHash.h): the residue, in [0, P).
+template <typename T, T P, RustHasher H>
+  requires RustHashableWith<T, H>
+void rust_hash(Fp<T, P> const &x, H &h) {
+  rust_hash(x.get_const_num(), h);
+}
 
 // clang-format off
 #endif  // SRC_NUMBER_FP_H_

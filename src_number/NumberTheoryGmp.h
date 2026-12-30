@@ -9,7 +9,7 @@
 #include "TypeConversion.h"
 #include "gmpxx.h"
 #include "gmp_pool_allocator.h"
-#include "hash_functions.h"
+#include "RustHash.h"
 #include <boost/serialization/nvp.hpp>
 #include <boost/serialization/split_free.hpp>
 #include <limits>
@@ -208,39 +208,29 @@ struct underlying_totally_ordered_ring<int64_t> {
 };
 */
 
-// hash functionality
-
-namespace std {
-template <> struct hash<mpz_class> {
-  std::size_t operator()(const mpz_class &val) const {
-    const int method = 2;
-    if constexpr (method == 1) {
-      return hash_from_stream(val);
-    }
-    if constexpr (method == 2) {
-      unsigned long int val_uli = mpz_get_ui(val.get_mpz_t());
-      return val_uli;
-    }
+/*
+  The hashing (RustHash.h). An integer is its signed number of limbs, then
+  its limbs as bytes: its representation, which is canonical (no leading
+  zero limb). A rational is its numerator, then its denominator (they are
+  canonical, coprime with a positive denominator). TryIntGen
+  (NumberTheoryTryInt.h) writes its values in the same way, so that the
+  hash tables over the two types are traversed in the same order.
+ */
+template <RustHasher H> void rust_hash_mpz(mpz_srcptr z, H &h) {
+  size_t n = mpz_size(z);
+  h.write_i32(static_cast<int32_t>(mpz_sgn(z)) * static_cast<int32_t>(n));
+  if (n > 0) {
+    h.write(reinterpret_cast<uint8_t const *>(mpz_limbs_read(z)),
+            n * sizeof(mp_limb_t));
   }
-};
-template <> struct hash<mpq_class> {
-  std::size_t operator()(const mpq_class &val) const {
-    const int method = 2;
-    if constexpr (method == 1) {
-      return hash_from_stream(val);
-    }
-    if constexpr (method == 2) {
-      mpz_class val_den = val.get_den();
-      mpz_class val_num = val.get_num();
-      size_t hash1 = std::hash<mpz_class>()(val_den);
-      size_t hash2 = std::hash<mpz_class>()(val_num);
-      return hash1 + (hash2 << 6) + (hash2 >> 2);
-    }
-  }
-};
-// clang-format off
-}  // namespace std
-// clang-format on
+}
+template <RustHasher H> void rust_hash(mpz_class const &x, H &h) {
+  rust_hash_mpz(x.get_mpz_t(), h);
+}
+template <RustHasher H> void rust_hash(mpq_class const &x, H &h) {
+  rust_hash_mpz(mpq_numref(x.get_mpq_t()), h);
+  rust_hash_mpz(mpq_denref(x.get_mpq_t()), h);
+}
 
 // to_string functionality
 

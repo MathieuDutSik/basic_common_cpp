@@ -4,6 +4,7 @@
 
 // clang-format off
 #include "Temp_common.h"
+#include "RustHash.h"
 #include <array>
 #include <cstdint>
 #include <iterator>
@@ -382,97 +383,19 @@ inline size_t robin_hood_hash_bytes(void const *ptr, size_t len,
   return static_cast<size_t>(h);
 }
 
-template <typename T> std::size_t hash_from_stream(T const &val) {
-  std::stringstream s;
-  s << val;
-  std::string converted(s.str());
-  return std::hash<std::string>()(converted);
-}
-
-// Safe hash combining function
-namespace hash_utils {
-    inline void hash_combine(std::size_t& seed, std::size_t hash) noexcept {
-        seed ^= hash + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-    }
-
-    // Safe wrapper for murmur3_32 with bounds checking
-    inline uint32_t safe_murmur3_32(const void* data, size_t len, uint32_t seed) {
-        if (len == 0 || data == nullptr) return seed;
-        return murmur3_32(static_cast<const uint8_t*>(data), len, seed);
-    }
-
-    // Type-safe memory hashing for arithmetic types
-    template<typename T>
-    inline uint32_t hash_arithmetic_array(const T* data, size_t count, uint32_t seed) {
-        static_assert(std::is_arithmetic_v<T>, "T must be arithmetic type");
-        if (count == 0 || data == nullptr) return seed;
-
-        const size_t byte_size = sizeof(T) * count;
-        const uint8_t* byte_data = reinterpret_cast<const uint8_t*>(data);
-        return safe_murmur3_32(byte_data, byte_size, seed);
-    }
-}
-
+/*
+  The hash, by FoldHasher(seed) (RustHash.h), of the two maps: their
+  lengths and their entries in order.
+ */
 template <typename T>
 size_t ComputeHashTwoMap(size_t const &seed,
                          std::map<T, size_t> const &ListDiagNorm,
                          std::map<T, size_t> const &ListOffDiagNorm) {
-  size_t hash = seed;
-
-  auto update_from_map = [&](const std::map<T, size_t>& map) {
-    for (const auto& kv : map) {
-      size_t hash1 = std::hash<T>{}(kv.first);
-      size_t hash2 = kv.second;
-      hash_utils::hash_combine(hash, hash1);
-      hash_utils::hash_combine(hash, hash2);
-    }
-  };
-
-  update_from_map(ListDiagNorm);
-  update_from_map(ListOffDiagNorm);
-  return hash;
+  FoldHasher h(static_cast<uint64_t>(seed));
+  rust_hash(ListDiagNorm, h);
+  rust_hash(ListOffDiagNorm, h);
+  return h.finish();
 }
-
-template <typename T>
-size_t std_vector_hash(std::vector<T> const& V, size_t const& seed) {
-  size_t ret_hash = seed;
-  size_t hash_size = std::hash<size_t>{}(V.size());
-  hash_utils::hash_combine(ret_hash, hash_size);
-
-  if constexpr (std::is_arithmetic_v<T>) {
-    return hash_utils::hash_arithmetic_array(V.data(), V.size(), ret_hash);
-  } else {
-    for (const auto& elem : V) {
-      std::size_t elem_hash = std::hash<T>{}(elem);
-      hash_utils::hash_combine(ret_hash, elem_hash);
-    }
-    return ret_hash;
-  }
-}
-
-
-
-namespace std {
-template <typename T>
-struct hash<std::vector<T>> {
-  std::size_t operator()(const std::vector<T>& V) const {
-    size_t seed = 1234;
-    return std_vector_hash<T>(V, seed);
-  }
-};
-
-template <typename T1, typename T2>
-struct hash<std::pair<T1, T2>> {
-  std::size_t operator()(const std::pair<T1, T2>& ePair) const {
-    std::size_t seed = std::hash<T1>{}(ePair.first);
-    std::size_t hash2 = std::hash<T2>{}(ePair.second);
-    hash_utils::hash_combine(seed, hash2);
-    return seed;
-  }
-};
-// clang-format off
-}  // namespace std
-// clang-format on
 
 // clang-format off
 #endif  // SRC_BASIC_HASH_FUNCTIONS_H_

@@ -6,6 +6,9 @@
 #include "MAT_Matrix.h"
 #include "NumberTheory.h"
 #include "Temp_common.h"
+#include "RustHash.h"
+#include <bit>
+#include <cstdint>
 #include <boost/serialization/nvp.hpp>
 #include <map>
 #include <string>
@@ -235,17 +238,20 @@ template <int i_field> struct is_implementation_of_Q<ThresholdField<i_field>> {
   static const bool value = false;
 };
 
-// Hashing function
-
-namespace std {
-template <int i_field> struct hash<ThresholdField<i_field>> {
-  std::size_t operator()(const ThresholdField<i_field> &x) const {
-    return std::hash<double>()(x.get_const_val());
+/*
+  The hashing (RustHash.h): the bits of the value, -0 as +0. The equality
+  of ThresholdField is up to a threshold, which no hash of the value
+  respects: two values closer than the threshold, equal, may have
+  different hashes. This is the hash of the double the type had before.
+ */
+template <int i_field, RustHasher H>
+void rust_hash(ThresholdField<i_field> const &x, H &h) {
+  double val = x.get_const_val();
+  if (val == 0) {
+    val = 0;
   }
-};
-// clang-format off
-}  // namespace std
-// clang-format on
+  h.write_u64(std::bit_cast<uint64_t>(val));
+}
 
 // Local typing info
 

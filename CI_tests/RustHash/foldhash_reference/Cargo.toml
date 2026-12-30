@@ -1,0 +1,10 @@
+[package]
+name = "foldhash_reference"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The reference values of FoldHasher (src_basic/FoldHash.h): the hashes of
+# the Rust crate foldhash, at the version that FoldHash.h ports.
+[dependencies]
+foldhash = "=0.2.0"

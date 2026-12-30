@@ -44,6 +44,13 @@ template <typename TElt> struct Polynomial {
   auto end() const { return c.end(); }
 };
 
+// The hashing (RustHash.h): the coefficients, which are trimmed.
+template <typename TElt, RustHasher H>
+  requires RustHashableWith<TElt, H>
+void rust_hash(Polynomial<TElt> const &a, H &h) {
+  rust_hash(a.c, h);
+}
+
 template <RingDescription K> struct PolynomialRing {
   using Elt = Polynomial<typename K::Elt>;
   static constexpr bool is_field = false;
@@ -335,6 +342,8 @@ Polynomial<typename K::Elt> PolyPowMod(Polynomial<typename K::Elt> const &a,
   return EPow(PolyRem(a, m, R), e, Q);
 }
 
+static_assert(HashableRingDescription<PolynomialRing<PrimeField>>);
+static_assert(HashableRingDescription<PolynomialQuotient<PrimeField>>);
 static_assert(RingDescription<PolynomialRing<PrimeField>>);
 static_assert(RingDescription<PolynomialQuotient<PrimeField>>);
 

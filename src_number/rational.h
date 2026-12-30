@@ -8,6 +8,7 @@
 #include "ResidueQuotient.h"
 #include "TemplateTraits.h"
 #include "TypeConversion.h"
+#include "RustHash.h"
 #include <boost/serialization/nvp.hpp>
 #include <iostream>
 #include <limits>
@@ -692,23 +693,14 @@ template <> struct overlying_field<Rational<int64_t>> {
   typedef Rational<int64_t> field_type;
 };
 
-// hashing function
-
-namespace std {
-template <typename T> struct hash<Rational<T>> {
-  std::size_t operator()(const Rational<T> &x) const {
-    auto combine_hash = [](size_t &seed, size_t new_hash) -> void {
-      seed ^= new_hash + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-    };
-    size_t seed = std::hash<T>()(x.get_const_num());
-    size_t e_hash = std::hash<T>()(x.get_const_den());
-    combine_hash(seed, e_hash);
-    return seed;
-  }
-};
-// clang-format off
-}  // namespace std
-// clang-format on
+// The hashing (RustHash.h): the numerator, then the denominator, which
+// are canonical (coprime, the denominator positive).
+template <typename T, RustHasher H>
+  requires RustHashableWith<T, H>
+void rust_hash(Rational<T> const &x, H &h) {
+  rust_hash(x.get_const_num(), h);
+  rust_hash(x.get_const_den(), h);
+}
 
 template <typename T>
 void TYPE_CONVERSION_Rational_T(stc<Rational<T>> const &a1, T &a2) {

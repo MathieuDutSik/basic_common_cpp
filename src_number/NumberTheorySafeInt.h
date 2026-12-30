@@ -9,7 +9,7 @@
 #include "ResidueQuotient.h"
 #include "Temp_common.h"
 #include "TypeConversion.h"
-#include "hash_functions.h"
+#include "RustHash.h"
 #include "rational.h"
 #include <boost/safe_numerics/checked_integer.hpp>
 #include <boost/safe_numerics/checked_result.hpp>
@@ -392,23 +392,13 @@ template <> struct std::formatter<SafeInt64> : ostream_formatter<SafeInt64> {};
 
 // hash functionality
 
+// The hashing (RustHash.h): the value. Rational<SafeInt64> is that of
+// rational.h.
+template <RustHasher H> void rust_hash(SafeInt64 const &x, H &h) {
+  h.write_i64(x.get_const_val());
+}
+
 namespace std {
-// hash functionality
-template <> struct hash<SafeInt64> {
-  std::size_t operator()(const SafeInt64 &val) const {
-    unsigned long int val_uli = val.get_const_val();
-    return val_uli;
-  }
-};
-template <> struct hash<Rational<SafeInt64>> {
-  std::size_t operator()(const Rational<SafeInt64> &val) const {
-    int64_t const &val_den = val.get_const_den().get_const_val();
-    int64_t const &val_num = val.get_const_num().get_const_val();
-    size_t hash1 = std::hash<int64_t>()(val_den);
-    size_t hash2 = std::hash<int64_t>()(val_num);
-    return hash1 + (hash2 << 6) + (hash2 >> 2);
-  }
-};
 // No to_string here. Adding a function to namespace std is never permitted
 // ([namespace.std]/1), and these two were non-inline definitions in a header
 // besides. Both types are printed through std::format: the std::formatter for

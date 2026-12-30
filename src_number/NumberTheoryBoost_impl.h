@@ -30,28 +30,25 @@ template <> struct NT_BOOST_IS_RAT<NT_BOOST_RAT> {
   static const bool value = true;
 };
 
-// hash
-
-namespace std {
-template <> struct hash<NT_BOOST_INT> {
-  std::size_t operator()(const NT_BOOST_INT &val) const {
-    std::stringstream s;
-    s << val;
-    std::string converted(s.str());
-    return std::hash<std::string>()(converted);
-  }
-};
-template <> struct hash<NT_BOOST_RAT> {
-  std::size_t operator()(const NT_BOOST_RAT &val) const {
-    std::stringstream s;
-    s << val;
-    std::string converted(s.str());
-    return std::hash<std::string>()(converted);
-  }
-};
-// clang-format off
-}  // namespace std
-// clang-format on
+/*
+  The hashing (RustHash.h): the decimal writing of the value. Boost
+  specializes std::hash for its numbers, which is used by the hash tables:
+  they are excluded from the std::hash of RustHash.h.
+ */
+template <RustHasher H> void rust_hash(NT_BOOST_INT const &val, H &h) {
+  std::stringstream s;
+  s << val;
+  rust_hash(s.str(), h);
+}
+template <RustHasher H> void rust_hash(NT_BOOST_RAT const &val, H &h) {
+  std::stringstream s;
+  s << val;
+  rust_hash(s.str(), h);
+}
+template <>
+struct rust_hash_std_excluded<NT_BOOST_INT> : std::true_type {};
+template <>
+struct rust_hash_std_excluded<NT_BOOST_RAT> : std::true_type {};
 
 
 template <> struct is_euclidean_domain<NT_BOOST_INT> {

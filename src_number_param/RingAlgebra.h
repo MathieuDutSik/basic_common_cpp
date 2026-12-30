@@ -221,6 +221,7 @@ MakeStructureConstantAlgebra(K const &base, size_t dim,
   return alg;
 }
 
+static_assert(HashableRingDescription<StructureConstantAlgebra<PrimeField>>);
 static_assert(RingDescription<StructureConstantAlgebra<PrimeField>>);
 static_assert(CoordinateAlgebra<StructureConstantAlgebra<PrimeField>>);
 

@@ -4,7 +4,8 @@
 
 // clang-format off
 #include "boost_serialization.h"
-#include "hash_functions.h"
+#include "RustHash.h"
+#include "Temp_common.h"
 #include <bitset>
 #include <boost/dynamic_bitset.hpp>
 #include <set>
@@ -13,6 +14,23 @@
 // clang-format on
 
 typedef boost::dynamic_bitset<> Face;
+
+/*
+  The hashing (RustHash.h) of a bitset: its size, then its blocks (the bits
+  of the last block beyond the size are zero, an invariant of
+  dynamic_bitset). Boost specializes std::hash for dynamic_bitset, which the
+  hash tables use: it is excluded from the std::hash of RustHash.h.
+ */
+template <typename Block, typename Alloc, RustHasher H>
+void rust_hash(boost::dynamic_bitset<Block, Alloc> const &f, H &h) {
+  h.write_length_prefix(f.size());
+  std::vector<Block> blocks(f.num_blocks());
+  boost::to_block_range(f, blocks.begin());
+  rust_hash_slice(blocks.data(), blocks.size(), h);
+}
+template <typename Block, typename Alloc>
+struct rust_hash_std_excluded<boost::dynamic_bitset<Block, Alloc>>
+    : std::true_type {};
 
 namespace boost::serialization {
 
@@ -135,8 +153,9 @@ public:
     for (int i_bit = n_bit; i_bit < rel_bit; i_bit++)
       setbit_vector(V, i_bit, false);
     // Now computing with a standard seed.
-    uint32_t seed = 0x1b853560;
-    return robin_hood_hash_bytes(V.data(), rel_len, seed);
+    FoldHasher h(0x1b853560);
+    h.write(V.data(), static_cast<size_t>(rel_len));
+    return h.finish();
   }
   vectface clone() const {
     vectface vf;

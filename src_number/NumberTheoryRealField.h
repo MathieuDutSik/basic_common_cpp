@@ -13,6 +13,7 @@
 # include "NumberTheoryFlint.h"
 #endif
 #include "Temp_common.h"
+#include "RustHash.h"
 #include "InputOutput.h"
 #include "IntegerSearch.h"
 #include <boost/container/small_vector.hpp>
@@ -1105,26 +1106,17 @@ template <int i_field> struct is_implementation_of_Q<RealField<i_field>> {
   static const bool value = false;
 };
 
-// Hashing function
-
-namespace std {
-template <int i_field> struct hash<RealField<i_field>> {
-  std::size_t operator()(const RealField<i_field> &x) const {
-    auto combine_hash = [](size_t &seed, size_t new_hash) -> void {
-      seed ^= new_hash + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-    };
-    size_t seed = 0x9e2479b9;
-    for (auto &val : x.get_num()) {
-      size_t e_hash = std::hash<Tint_real_field>()(val);
-      combine_hash(seed, e_hash);
-    }
-    combine_hash(seed, std::hash<Tint_real_field>()(x.get_den()));
-    return seed;
+// The hashing (RustHash.h): the coefficients of the numerator, then the
+// denominator, which are canonical (reduced, the denominator positive).
+template <int i_field, RustHasher H>
+void rust_hash(RealField<i_field> const &x, H &h) {
+  Tvec_real_field const &num = x.get_num();
+  h.write_length_prefix(num.size());
+  for (auto const &val : num) {
+    rust_hash(val, h);
   }
-};
-// clang-format off
-}  // namespace std
-// clang-format on
+  rust_hash(x.get_den(), h);
+}
 
 // ---------------------------------------------------------------------------
 // RealRing: the order Z[x] = sum_{0 <= i < deg} Z x^i inside the real
@@ -1756,25 +1748,15 @@ void ScalingInteger_Kernel([[maybe_unused]] stc<RealRing<i_field>> const &x,
   x_res = 1;
 }
 
-// Hashing function
-
-namespace std {
-template <int i_field> struct hash<RealRing<i_field>> {
-  std::size_t operator()(const RealRing<i_field> &x) const {
-    auto combine_hash = [](size_t &seed, size_t new_hash) -> void {
-      seed ^= new_hash + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-    };
-    size_t seed = 0x3c5a71d3;
-    for (auto &val : x.get_num()) {
-      size_t e_hash = std::hash<Tint_real_field>()(val);
-      combine_hash(seed, e_hash);
-    }
-    return seed;
+// The hashing (RustHash.h): the coefficients.
+template <int i_field, RustHasher H>
+void rust_hash(RealRing<i_field> const &x, H &h) {
+  Tvec_real_field const &num = x.get_num();
+  h.write_length_prefix(num.size());
+  for (auto const &val : num) {
+    rust_hash(val, h);
   }
-};
-// clang-format off
-}  // namespace std
-// clang-format on
+}
 
 namespace boost::serialization {
 

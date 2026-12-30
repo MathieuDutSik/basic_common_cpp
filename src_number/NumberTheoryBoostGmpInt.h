@@ -8,6 +8,7 @@
 #include "ExceptionsFunc.h"
 #include "TemplateTraits.h"
 #include "TypeConversion.h"
+#include "RustHash.h"
 #include "boost_serialization.h"
 #include "gmp_pool_allocator.h"
 #include <boost/multiprecision/gmp.hpp>
@@ -15,6 +16,7 @@
 #include <boost/serialization/split_free.hpp>
 #include <iostream>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <utility>
 // clang-format on

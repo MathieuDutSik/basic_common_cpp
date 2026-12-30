@@ -19,7 +19,7 @@
 #include "MatrixTypes.h"
 #include "Temp_common.h"
 #include "Timings.h"
-#include "hash_functions.h"
+#include "RustHash.h"
 #include <algorithm>
 #include <sstream>
 #include <boost/serialization/nvp.hpp>
@@ -2526,38 +2526,35 @@ template <typename T> bool IsSymmetricMatrix(MyMatrix<T> const &M) {
   return true;
 }
 
-template <typename T>
-size_t hash_matrix_sizes(MyMatrix<T> const &M, size_t const &seed) {
-  size_t ret_hash = seed;
-  size_t hash_nrow = std::hash<int>{}(M.rows());
-  size_t hash_ncol = std::hash<int>{}(M.cols());
-  hash_utils::hash_combine(ret_hash, hash_nrow);
-  hash_utils::hash_combine(ret_hash, hash_ncol);
-  return ret_hash;
+/*
+  The hashing (RustHash.h): a vector is its length prefix and its entries,
+  a matrix its numbers of rows and columns and its entries in the order of
+  the storage (by columns); the entries that are integers as one block of
+  bytes. Matrix_Hash and Vector_Hash are their hashes by FoldHasher(seed).
+ */
+template <typename T, RustHasher H>
+  requires RustHashableWith<T, H>
+void rust_hash(MyVector<T> const &V, H &h) {
+  h.write_length_prefix(static_cast<size_t>(V.size()));
+  rust_hash_slice(V.data(), static_cast<size_t>(V.size()), h);
+}
+
+template <typename T, RustHasher H>
+  requires RustHashableWith<T, H>
+void rust_hash(MyMatrix<T> const &M, H &h) {
+  h.write_usize(static_cast<size_t>(M.rows()));
+  h.write_usize(static_cast<size_t>(M.cols()));
+  rust_hash_slice(M.data(), static_cast<size_t>(M.size()), h);
 }
 
 template <typename T>
-size_t hash_vector_size(MyVector<T> const &V, size_t const &seed) {
-  size_t ret_hash = seed;
-  size_t hash_size = std::hash<int>{}(V.size());
-  hash_utils::hash_combine(ret_hash, hash_size);
-  return ret_hash;
-}
-
-template <typename T>
-requires (!std::is_arithmetic<T>::value)
 inline size_t Matrix_Hash(MyMatrix<T> const &M, size_t const &seed) {
-  size_t ret_hash = hash_matrix_sizes(M, seed);
-  int nbRow = M.rows();
-  int nbCol = M.cols();
+  return seeded_hash(M, seed);
+}
 
-  for (int iRow = 0; iRow < nbRow; iRow++) {
-    for (int iCol = 0; iCol < nbCol; iCol++) {
-      size_t hash_elem = std::hash<T>{}(M(iRow, iCol));
-      hash_utils::hash_combine(ret_hash, hash_elem);
-    }
-  }
-  return ret_hash;
+template <typename T>
+inline size_t Vector_Hash(MyVector<T> const &V, size_t const &seed) {
+  return seeded_hash(V, seed);
 }
 
 // The type independent hash.
@@ -2566,7 +2563,6 @@ inline size_t Matrix_Hash(MyMatrix<T> const &M, size_t const &seed) {
 // In practice this is done via writing to a string.
 template <typename T>
 size_t matrix_type_independent_hash(MyMatrix<T> const &M, size_t const &seed) {
-  size_t ret_hash = hash_matrix_sizes(M, seed);
   int nbRow = M.rows();
   int nbCol = M.cols();
   std::stringstream s;
@@ -2575,55 +2571,12 @@ size_t matrix_type_independent_hash(MyMatrix<T> const &M, size_t const &seed) {
       s << " " << M(iRow, iCol);
     }
   }
-  std::string stro = s.str();
-  size_t hash_stro = std::hash<std::string>()(stro);
-  hash_utils::hash_combine(ret_hash, hash_stro);
-  return ret_hash;
+  FoldHasher h(static_cast<uint64_t>(seed));
+  h.write_usize(static_cast<size_t>(nbRow));
+  h.write_usize(static_cast<size_t>(nbCol));
+  rust_hash(s.str(), h);
+  return h.finish();
 }
-
-template <typename T>
-requires std::is_arithmetic<T>::value
-inline size_t Matrix_Hash(MyMatrix<T> const &M, size_t const &seed) {
-  size_t ret_hash = hash_matrix_sizes(M, seed);
-  return hash_utils::hash_arithmetic_array(M.data(), M.size(), ret_hash);
-}
-
-template <typename T>
-requires (!std::is_arithmetic<T>::value)
-inline size_t Vector_Hash(MyVector<T> const &V, size_t const &seed) {
-  size_t ret_hash = hash_vector_size(V, seed);
-  for (int i = 0; i < V.size(); i++) {
-    size_t elem_hash = std::hash<T>{}(V(i));
-    hash_utils::hash_combine(ret_hash, elem_hash);
-  }
-  return ret_hash;
-}
-
-template <typename T>
-requires std::is_arithmetic<T>::value
-inline size_t Vector_Hash(MyVector<T> const &V, size_t const &seed) {
-  size_t ret_hash = hash_vector_size(V, seed);
-  return hash_utils::hash_arithmetic_array(V.data(), V.size(), ret_hash);
-}
-
-namespace std {
-template <typename T> struct hash<MyVector<T>> {
-  std::size_t operator()(const MyVector<T> &e_val) const {
-    size_t seed = 0x1b873540;
-    return Vector_Hash(e_val, seed);
-  }
-};
-
-template <typename T> struct hash<MyMatrix<T>> {
-  std::size_t operator()(const MyMatrix<T> &e_val) const {
-    size_t seed = 0x1b873540;
-    return Matrix_Hash(e_val, seed);
-  }
-};
-
-// clang-format off
-}  // namespace std
-// clang-format on
 
 template <typename T>
 int IntegerDiscriminantInvariant(MyMatrix<T> const &NewMat, int const &n_pes) {

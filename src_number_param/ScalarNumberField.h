@@ -65,6 +65,13 @@ template <typename T> struct ElemE {
   auto end() const { return c.end(); }
 };
 
+// The hashing (RustHash.h): the coordinates, those of the reduced element.
+template <typename T, RustHasher H>
+  requires RustHashableWith<T, H>
+void rust_hash(ElemE<T> const &a, H &h) {
+  rust_hash(a.c, h);
+}
+
 /*
   An automorphism of E = Q(theta) (RingAutomorphism.h): theta ->
   theta_image, a root of the minimal polynomial of theta in E. For E =
@@ -275,6 +282,7 @@ template <typename T>
 inline ElemE<T> EOne(NumberField<T> const &K) { return EZetaPower(0, K); }
 
 static_assert(FieldDescription<NumberField<mpq_class>>);
+static_assert(HashableRingDescription<NumberField<mpq_class>>);
 
 // s(a): a(s(theta)), or for Q(zeta_d) the permutation zeta^t ->
 // zeta^(t s.zeta_power).

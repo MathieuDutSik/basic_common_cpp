@@ -39,3 +39,10 @@ imagquad -8
 imagquad -15
 imagquad -20
 imagquad -23
+integer
+# the imaginary quadratic integers of class number 1, Euclidean or not
+imagquadint -3
+imagquadint -4
+imagquadint -11
+imagquadint -19
+imagquadint -163

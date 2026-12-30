@@ -3,8 +3,11 @@
 #define SRC_NUMBER_PARAM_RINGDESCRIPTION_H_
 // clang-format off
 #include "ResidueArithmetic.h"
+#include "RustHash.h"
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 // clang-format on
 
 /*
@@ -149,6 +152,56 @@ T_residue EFromInteger(Tint const &x, PrimeField const &F) {
   return ResModOf(x, F.p);
 }
 
+/*
+  The hash of the elements: rust_hash_ring(a, h, R) writes the element a
+  into the hasher h (RustHash.h). By default it is rust_hash(a, h), the
+  hash of the representation of a, which is right when the representation
+  is canonical: then the elements equal for EEqual have the same
+  representation. All the descriptions here have one representation per
+  element (the residues in [0, m), the trimmed polynomials, the reduced
+  elements of a number field, ...); a description with several
+  representations of an element overloads rust_hash_ring.
+
+  RingSeededHash(a, seed, R) is the hash by FoldHasher(seed), and
+  RingEltHash, RingEltEqual the hash and the equality of the elements for
+  std::unordered_map and std::unordered_set.
+ */
+template <typename R, RustHasher H>
+  requires RustHashableWith<typename R::Elt, H>
+void rust_hash_ring(typename R::Elt const &a, H &h, R const &) {
+  rust_hash(a, h);
+}
+
+template <typename R>
+concept HashableRingDescription =
+    RingDescription<R> &&
+    requires(R const &r, typename R::Elt const &a, FoldHasher &h) {
+      rust_hash_ring(a, h, r);
+    };
+
+template <HashableRingDescription R>
+size_t RingSeededHash(typename R::Elt const &a, size_t seed, R const &ring) {
+  FoldHasher h(static_cast<uint64_t>(seed));
+  rust_hash_ring(a, h, ring);
+  return h.finish();
+}
+
+template <typename R> struct RingEltHash {
+  // the description, which outlives the table
+  std::reference_wrapper<R const> ring;
+  size_t seed;
+  size_t operator()(typename R::Elt const &a) const {
+    return RingSeededHash(a, seed, ring.get());
+  }
+};
+
+template <typename R> struct RingEltEqual {
+  std::reference_wrapper<R const> ring;
+  bool operator()(typename R::Elt const &a, typename R::Elt const &b) const {
+    return EEqual(a, b, ring.get());
+  }
+};
+
 // As for the Res functions: no signed argument, a negative value would be
 // read as a huge residue (EFromInteger reduces it).
 template <typename R>
@@ -233,6 +286,8 @@ inline RingGcdEx<T_residue> EGcdEx(T_residue a, T_residue b,
 static_assert(BezoutRingDescription<ResidueRing>);
 static_assert(BezoutRingDescription<PrimeField>);
 
+static_assert(HashableRingDescription<ResidueRing>);
+static_assert(HashableRingDescription<PrimeField>);
 static_assert(RingDescription<ResidueRing>);
 static_assert(!FieldDescription<ResidueRing>);
 static_assert(FieldDescription<PrimeField>);

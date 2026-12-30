@@ -8,6 +8,9 @@
 #include "ScalarFiniteField.h"
 #include "ScalarNumberField.h"
 #include "ImagQuadRing.h"
+#include "RingEuclidean.h"
+#include "ImagQuadIntegers.h"
+#include <algorithm>
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -17,6 +20,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <unordered_set>
 #include <vector>
 // clang-format on
 
@@ -39,11 +43,21 @@
                                    theta^{n-1}
     imagquad D                     the imaginary quadratic field of
                                    discriminant D < 0, with its conjugation
+    integer                        Z (IntegerRing of mpz_class)
+    imagquadint D                  the imaginary quadratic integers of
+                                   discriminant D, of class number 1
+                                   (ImagQuadFactorialRing, and
+                                   ImagQuadEuclideanRing for the Euclidean
+                                   D)
 
   For every ring: the associativity, the commutativity of the sum, the
   distributivity, the units, the opposite and the difference, the
   commutativity of the product (all but M_k), EPow against the repeated
-  products. For a field: EInv. For a Bezout ring: EGcdEx. For a ring with
+  products. For every ring, its hash (RingSeededHash): equal for the elements
+  equal by EEqual and computed differently, changing with the seed, with
+  no collision among the distinct sums and products of the elements, and
+  a std::unordered_set of them with RingEltHash and RingEltEqual of the
+  size of the number of distinct ones. For a field: EInv. For a Bezout ring: EGcdEx. For a ring with
   automorphisms (RingAutomorphism.h): that each of them is a ring morphism
   on the elements, the composition against EApply, and the group: the
   Frobenius of F_q of order f, the involution of a number field and of an
@@ -105,6 +119,74 @@ void CheckRingAxioms(R const &r, std::vector<typename R::Elt> const &l,
                  "(a + b) c = a c + b c");
       }
     }
+  }
+}
+
+/*
+  The hash. The seeds are arbitrary: 0 and 1, a large one and a date. The
+  distinct elements are the sums and products of the pairs of l, found by
+  comparing each with the ones before (EEqual).
+ */
+template <HashableRingDescription R>
+void CheckHash(R const &r, std::vector<typename R::Elt> const &l,
+               TestState &st) {
+  using Elt = typename R::Elt;
+  std::vector<size_t> l_seed{0, 1, 11400714819323198485ULL, 20261230};
+  Elt const one = EOne(r);
+  for (auto const &a : l) {
+    for (size_t seed : l_seed) {
+      size_t h = RingSeededHash(a, seed, r);
+      st.check(RingSeededHash(EMul(a, one, r), seed, r) == h &&
+                   RingSeededHash(ENeg(ENeg(a, r), r), seed, r) == h,
+               "the hash of a 1 and of -(-a) is that of a");
+      for (auto const &b : l) {
+        st.check(RingSeededHash(ESub(EAdd(a, b, r), b, r), seed, r) == h,
+                 "the hash of (a + b) - b is that of a");
+      }
+    }
+    std::vector<size_t> l_h;
+    for (size_t seed = 0; seed < 16; seed++) {
+      l_h.push_back(RingSeededHash(a, seed, r));
+    }
+    std::sort(l_h.begin(), l_h.end());
+    st.check(std::adjacent_find(l_h.begin(), l_h.end()) == l_h.end(),
+             "the hash changes with the seed");
+  }
+  std::vector<Elt> l_all;
+  for (auto const &a : l) {
+    for (auto const &b : l) {
+      l_all.push_back(EAdd(a, b, r));
+      l_all.push_back(EMul(a, b, r));
+    }
+  }
+  std::vector<Elt> l_dist;
+  for (auto const &x : l_all) {
+    bool found = false;
+    for (auto const &y : l_dist) {
+      if (EEqual(x, y, r)) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      l_dist.push_back(x);
+    }
+  }
+  for (size_t seed : l_seed) {
+    std::vector<size_t> l_h;
+    for (auto const &x : l_dist) {
+      l_h.push_back(RingSeededHash(x, seed, r));
+    }
+    std::sort(l_h.begin(), l_h.end());
+    st.check(std::adjacent_find(l_h.begin(), l_h.end()) == l_h.end(),
+             "two distinct elements with the same hash");
+    std::unordered_set<Elt, RingEltHash<R>, RingEltEqual<R>> set(
+        0, RingEltHash<R>{std::cref(r), seed}, RingEltEqual<R>{std::cref(r)});
+    for (auto const &x : l_all) {
+      set.insert(x);
+    }
+    st.check(set.size() == l_dist.size(),
+             "the hash table does not have the distinct elements");
   }
 }
 
@@ -204,6 +286,7 @@ void TestNumberField(NumberField<mpq_class> const &K,
     l.push_back(x);
   }
   CheckRingAxioms(K, l, true, st);
+  CheckHash(K, l, st);
   CheckFieldAxioms(K, l, st);
   CheckBezout(K, l, st);
   CheckAutomorphisms(K, l, l_aut, st);
@@ -223,10 +306,12 @@ void RunCase(std::string const &line, size_t n_elt, TestState &st) {
     if (kind == "residue") {
       ResidueRing R{m};
       CheckRingAxioms(R, l, true, st);
+      CheckHash(R, l, st);
       CheckBezout(R, l, st);
     } else {
       PrimeField F{m};
       CheckRingAxioms(F, l, true, st);
+      CheckHash(F, l, st);
       CheckFieldAxioms(F, l, st);
       CheckBezout(F, l, st);
     }
@@ -247,6 +332,7 @@ void RunCase(std::string const &line, size_t n_elt, TestState &st) {
         l.push_back(PolyFromCoeffs(RandomResidues(st.uniform(0, 5), p, st), R));
       }
       CheckRingAxioms(R, l, true, st);
+      CheckHash(R, l, st);
       return;
     }
     PolyQ mu = PolyOfCoeffs(c, R);
@@ -258,6 +344,7 @@ void RunCase(std::string const &line, size_t n_elt, TestState &st) {
         l.push_back(PolyRem(a, mu, R));
       }
       CheckRingAxioms(Q, l, true, st);
+      CheckHash(Q, l, st);
       return;
     }
     std::vector<PolyQFactor> fac = FactorModQWithMultiplicity(mu, R);
@@ -270,8 +357,23 @@ void RunCase(std::string const &line, size_t n_elt, TestState &st) {
       l.push_back(FqFromCoeffs(RandomResidues(F.f, p, st), F));
     }
     CheckRingAxioms(F, l, true, st);
+    CheckHash(F, l, st);
     CheckFieldAxioms(F, l, st);
     CheckBezout(F, l, st);
+    // the same field on the codes and on the tables
+    if (F.q != 0 && F.q <= fq_tables_max_q) {
+      FiniteFieldCodes C = MakeFiniteFieldCodes(F);
+      FqTables tb = BuildFqTables(F);
+      std::vector<uint64_t> l_code{0, 1};
+      std::vector<int> l_tab{0, 1};
+      for (size_t i = 0; i < n_elt; i++) {
+        uint64_t x = static_cast<uint64_t>(st.uniform(0, static_cast<int64_t>(F.q) - 1));
+        l_code.push_back(x);
+        l_tab.push_back(static_cast<int>(x));
+      }
+      CheckHash(C, l_code, st);
+      CheckHash(tb, l_tab, st);
+    }
     std::vector<FrobeniusPower> l_aut;
     for (int k = 0; k < F.f; k++) {
       l_aut.push_back({k});
@@ -310,6 +412,7 @@ void RunCase(std::string const &line, size_t n_elt, TestState &st) {
       l.push_back(RandomResidues(dim, p, st));
     }
     CheckRingAxioms(A, l, k == 1, st);
+    CheckHash(A, l, st);
     return;
   }
   if (kind == "cyclotomic") {
@@ -369,11 +472,42 @@ void RunCase(std::string const &line, size_t n_elt, TestState &st) {
       l.push_back({a, b});
     }
     CheckRingAxioms(R, l, true, st);
+    CheckHash(R, l, st);
     CheckFieldAxioms(R, l, st);
     CheckBezout(R, l, st);
     CheckAutomorphisms(R, l, {EAutIdentity(R), R.conj}, st);
     st.check(EAutIsInvolution(R.conj, R) && !EAutIsIdentity(R.conj, R),
              "the conjugation is of order 2");
+    return;
+  }
+  if (kind == "integer") {
+    IntegerRing<mpz_class> Z;
+    std::vector<mpz_class> l{EZero(Z), EOne(Z)};
+    for (size_t i = 0; i < n_elt; i++) {
+      l.push_back(mpz_class(static_cast<long>(st.uniform(-1000, 1000))));
+    }
+    CheckRingAxioms(Z, l, true, st);
+    CheckHash(Z, l, st);
+    CheckBezout(Z, l, st);
+    return;
+  }
+  if (kind == "imagquadint") {
+    int D;
+    is >> D;
+    auto f_test = [&](auto const &R) -> void {
+      std::vector<std::pair<mpz_class, mpz_class>> l{EZero(R), EOne(R)};
+      for (size_t i = 0; i < n_elt; i++) {
+        l.push_back({mpz_class(static_cast<long>(st.uniform(-20, 20))),
+                     mpz_class(static_cast<long>(st.uniform(-20, 20)))});
+      }
+      CheckRingAxioms(R, l, true, st);
+      CheckHash(R, l, st);
+      CheckBezout(R, l, st);
+    };
+    f_test(ImagQuadFactorialRing<mpz_class>(D));
+    if (ImagQuadEuclideanRing<mpz_class>::is_admissible(D)) {
+      f_test(ImagQuadEuclideanRing<mpz_class>(D));
+    }
     return;
   }
   std::cerr << "unknown kind of ring: " << line << "\n";

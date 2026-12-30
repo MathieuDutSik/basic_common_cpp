@@ -8,11 +8,13 @@
 #include "ExceptionsFunc.h"
 #include "TemplateTraits.h"
 #include "TypeConversion.h"
+#include "RustHash.h"
 #include "boost_serialization.h"
 #include <boost/multiprecision/cpp_int.hpp>
 #include <boost/serialization/nvp.hpp>
 #include <boost/serialization/split_free.hpp>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <utility>
 // clang-format on
