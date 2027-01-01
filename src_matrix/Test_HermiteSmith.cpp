@@ -15,6 +15,9 @@
 //     unimodular matrix, idempotence).
 // --- The same on wide matrices, against the generic kernel (the full row
 //     rank ones go through RowHermiteNormalFormFullRowRank_or_none).
+// --- RowHermiteNormalFormModD: the HNF of the rows of M and D Z^n against
+//     ComputeRowHermiteNormalForm of M stacked on D I_n, for D below 2^31
+//     (the int64_t path) and, for the big integer types, beyond it.
 // --- ComputeColHermiteNormalForm: the transposed statements.
 // --- SmithNormalForm: ROW M COL diagonal with unimodular ROW and COL,
 //     the divisibility chain of the invariant factors, consistency with
@@ -169,6 +172,32 @@ template <typename T> void process_hnf_wide(int n, int nb) {
   }
 }
 
+template <typename T> void process_hnf_mod_d(int n, int nb, bool big) {
+  for (int i = 0; i < nb; i++) {
+    int m = 1 + (i % (n + 2));
+    T D(random_int(1, 5000));
+    if (i % 3 == 1)
+      D *= T(random_int(1, 400000));
+    if (big && i % 3 == 2)
+      D = D * T(random_int(1, 1 << 30)) * T(random_int(1, 1 << 30)) + T(1);
+    MyMatrix<T> M = RandomMatrix<T>(m, n, 1000);
+    MyMatrix<T> H = RowHermiteNormalFormModD(M, D);
+    MyMatrix<T> Mext(m + n, n);
+    for (int r = 0; r < m; r++)
+      for (int c = 0; c < n; c++)
+        Mext(r, c) = M(r, c);
+    for (int r = 0; r < n; r++)
+      for (int c = 0; c < n; c++)
+        Mext(m + r, c) = (r == c) ? D : T(0);
+    MyMatrix<T> Href = ComputeRowHermiteNormalForm(Mext).second;
+    if (!TestEqualityMatrix(H, MyMatrix<T>(Href.topRows(n)))) {
+      std::cerr << "RowHermiteNormalFormModD differs, D=" << D << " M=\n";
+      WriteMatrix(std::cerr, M);
+      throw TerminalException{1};
+    }
+  }
+}
+
 template <typename T> void process_smith(int n, int nb) {
   for (int i = 0; i < nb; i++) {
     int n_row = n + (i % 3);
@@ -256,6 +285,7 @@ template <typename T> void process(int n) {
   int nb = 30;
   process_hnf<T>(n, nb);
   process_hnf_wide<T>(n, nb);
+  process_hnf_mod_d<T>(n, nb, !std::is_same_v<T, SafeInt64>);
   std::cerr << "process_hnf done\n";
   process_smith<T>(n, nb);
   std::cerr << "process_smith done\n";

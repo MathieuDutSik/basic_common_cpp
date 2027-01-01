@@ -11,11 +11,14 @@
 #include "MAT_MatrixFlint.h"
 #endif
 #include <algorithm>
+#include <cstdint>
+#include <iostream>
 #include <limits>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -1167,14 +1170,21 @@ std::optional<T> HNF_ModD_AbsRowSelectionDeterminant(MyMatrix<T> const &M) {
   return T_abs(prev);
 }
 
+/*
+  The row Hermite normal form (n x n, upper triangular, the pivots
+  positive, 0 <= H(i, j) < H(j, j) above them) of the lattice spanned by
+  the rows of M (m x n) and D Z^n, D > 0. Since D Z^n is in the lattice,
+  every entry right of the current column is kept reduced modulo D (the D
+  e_c rows being added back as they are needed): the values stay below 2
+  D^2 in absolute value. This is the kernel of
+  HermiteNormalFormModD_or_none (D the determinant of a selection of n
+  rows) and of RowHermiteNormalFormModD (D given: the key of a submodule of
+  (Z / D)^n).
+ */
 template <typename T>
-std::optional<MyMatrix<T>> HermiteNormalFormModD_or_none(MyMatrix<T> const &M) {
+MyMatrix<T> RowHermiteNormalFormModD_kernel(MyMatrix<T> const &M, T const &D) {
   int m = M.rows();
   int n = M.cols();
-  std::optional<T> optD = HNF_ModD_AbsRowSelectionDeterminant(M);
-  if (!optD)
-    return {};
-  T const &D = *optD;
   // Work matrix: the m rows of M reduced mod D, then room for the n
   // appended D e_c rows.
   MyMatrix<T> W = MyMatrix<T>::Zero(m + n, n);
@@ -1220,11 +1230,62 @@ std::optional<MyMatrix<T>> HermiteNormalFormModD_or_none(MyMatrix<T> const &M) {
     T const &ThePivot = W(top, c);
     for (int r = 0; r < top; r++) {
       T TheQ = QuoInt(W(r, c), ThePivot);
-      if (TheQ != 0)
+      if (TheQ != 0) {
         for (int j = c; j < n; j++)
           W(r, j) -= TheQ * W(top, j);
+        reduce_row(r, c + 1);
+      }
     }
   }
+  // the entry (r, c) above a pivot is final once the column c is done: the
+  // later steps only change the columns right of it
+  return W.topRows(n);
+}
+
+// The bound on D below which RowHermiteNormalFormModD runs in int64_t: its
+// values are below 2 D^2 < 2^63.
+inline constexpr int64_t HNF_MOD_D_INT64_MAX_MODULUS = int64_t(1) << 31;
+
+/*
+  The row Hermite normal form (n x n) of the lattice spanned by the rows of
+  M and D Z^n, D > 0 (RowHermiteNormalFormModD_kernel): in int64_t when D <
+  2^31, in T otherwise. For T = int64_t, D must be below that bound.
+ */
+template <typename T>
+MyMatrix<T> RowHermiteNormalFormModD(MyMatrix<T> const &M, T const &D) {
+  if constexpr (std::is_same_v<T, int64_t>) {
+    if (D >= HNF_MOD_D_INT64_MAX_MODULUS) {
+      std::cerr << "HNF: the modulus " << D
+                << " is beyond 2^31 for the int64_t arithmetic\n";
+      throw TerminalException{1};
+    }
+    return RowHermiteNormalFormModD_kernel(M, D);
+  } else {
+    if (D < UniversalScalarConversion<T, int64_t>(HNF_MOD_D_INT64_MAX_MODULUS)) {
+      int m = M.rows();
+      int n = M.cols();
+      MyMatrix<int64_t> M64(m, n);
+      for (int i = 0; i < m; i++)
+        for (int j = 0; j < n; j++) {
+          T r = ResInt(M(i, j), D);
+          M64(i, j) = UniversalScalarConversion<int64_t, T>(r);
+        }
+      int64_t D64 = UniversalScalarConversion<int64_t, T>(D);
+      return UniversalMatrixConversion<T, int64_t>(
+          RowHermiteNormalFormModD_kernel(M64, D64));
+    }
+    return RowHermiteNormalFormModD_kernel(M, D);
+  }
+}
+
+template <typename T>
+std::optional<MyMatrix<T>> HermiteNormalFormModD_or_none(MyMatrix<T> const &M) {
+  int m = M.rows();
+  int n = M.cols();
+  std::optional<T> optD = HNF_ModD_AbsRowSelectionDeterminant(M);
+  if (!optD)
+    return {};
+  MyMatrix<T> W = RowHermiteNormalFormModD_kernel(M, *optD);
   // Certificate: every row of M reduces to zero against the triangular
   // top n rows, proving the computed lattice contains (hence equals) the
   // row lattice of M.
