@@ -996,7 +996,7 @@ std::vector<int> ColumnRankProfileModPrime(MyMatrix<T> const &M) {
       int64_t f = v[pivpos[b]];
       if (f != 0)
         for (int r = 0; r < n; r++)
-          v[r] = ((v[r] - f * basis[b][r]) % p + p) % p;
+          v[r] = ResInt(v[r] - f * basis[b][r], p);
     }
     int pv = -1;
     for (int r = 0; r < n; r++)
@@ -1013,7 +1013,7 @@ std::vector<int> ColumnRankProfileModPrime(MyMatrix<T> const &M) {
       int64_t f = basis[b][pv];
       if (f != 0)
         for (int r = 0; r < n; r++)
-          basis[b][r] = ((basis[b][r] - f * v[r]) % p + p) % p;
+          basis[b][r] = ResInt(basis[b][r] - f * v[r], p);
     }
     basis.push_back(v);
     pivpos.push_back(pv);

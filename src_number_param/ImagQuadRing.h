@@ -7,6 +7,7 @@
 #include "Temp_common.h"
 #include "RingDescription.h"
 #include "RingAutomorphism.h"
+#include "ResidueQuotient.h"
 #include <cmath>
 #include <optional>
 #include <string>
@@ -70,7 +71,7 @@ template <typename T> struct ImagQuadRing {
   }
   // The ring of discriminant D (D < 0, D = 0 or 1 mod 4).
   static ImagQuadRing from_discriminant(int const &D) {
-    int res = ((D % 4) + 4) % 4;
+    int res = ResInt(D, 4);
     if (D >= 0 || (res != 0 && res != 1)) {
       std::cerr << "ImagQuadRing: D=" << D << " is not a negative discriminant\n";
       throw TerminalException{1};

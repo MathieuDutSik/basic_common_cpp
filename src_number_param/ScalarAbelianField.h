@@ -7,6 +7,7 @@
 #include "CyclotomicCharacters.h"
 #include "PrimeType.h"
 #include "TypeConversion.h"
+#include "ResidueQuotient.h"
 #include <algorithm>
 #include <cstdint>
 #include <iostream>
@@ -53,7 +54,7 @@ SubgroupOfUnitsError(int64_t n, std::vector<int64_t> const &gens) {
     return "the modulus " + std::to_string(n) + " is not positive";
   }
   for (int64_t g : gens) {
-    if (std::gcd((g % n + n) % n, n) != 1) {
+    if (std::gcd(ResInt(g, n), n) != 1) {
       return std::to_string(g) + " is not a unit modulo " + std::to_string(n);
     }
   }
@@ -78,7 +79,7 @@ inline std::vector<int64_t> SubgroupOfUnits(int64_t n,
     int64_t a = queue.back();
     queue.pop_back();
     for (int64_t g : gens) {
-      int64_t b = ((a * (g % n)) % n + n) % n;
+      int64_t b = ResInt(a * (g % n), n);
       if (H.insert(b).second) {
         queue.push_back(b);
       }

@@ -203,7 +203,7 @@ inline ElemE<T> EZetaPower(int64_t t, NumberField<T> const &K) {
     return EReduce(c, K);
   }
   std::vector<T> c(K.d, T(0));
-  c[((t % K.d) + K.d) % K.d] = 1;
+  c[ResInt(t, K.d)] = 1;
   return EReduce(c, K);
 }
 
