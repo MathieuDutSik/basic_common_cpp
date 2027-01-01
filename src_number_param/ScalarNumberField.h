@@ -4,7 +4,7 @@
 
 // clang-format off
 #include "ScalarPolynomialModQ.h"
-#include "ValuationOfZero.h"
+#include "Valuation.h"
 #include "CyclotomicCharacters.h"
 #include "ArithmeticFunctions.h"
 #include "RingDescription.h"
@@ -251,13 +251,13 @@ inline ElemE<T> EInv(ElemE<T> const &a, NumberField<T> const &K) {
   return x;
 }
 
-// v_q(N(a)), large for zero (the valuations at the primes of E are in
+// v_q(N(a)), +infinity for zero (the valuations at the primes of E are in
 // PrimeDecomposition.h of polyhedral_common/src_genera)
 template <typename T>
-inline int ENormValuation(ElemE<T> const &a, NumberField<T> const &K,
-                          typename underlying_z_ring<T>::ring_type const &q) {
+inline Valuation ENormValuation(ElemE<T> const &a, NumberField<T> const &K,
+                                typename underlying_z_ring<T>::ring_type const &q) {
   if (EIsZero(a, K)) {
-    return VALUATION_OF_ZERO;
+    return Valuation::infinite();
   }
   return RationalValuation(DeterminantMat(EMulMatrix(a, K)), q);
 }
