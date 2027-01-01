@@ -41,6 +41,10 @@
                                    integral c_0 + ... + c_n x^n, with the
                                    involution theta -> g_0 + ... + g_{n-1}
                                    theta^{n-1}
+    bigprime p c_0 ... c_n         F_p for a prime p of any size
+                                   (PrimeFieldInt of mpz_class), and
+                                   the factorization of c_0 + ... + c_n
+                                   x^n modulo p (below)
     imagquad D                     the imaginary quadratic field of
                                    discriminant D < 0, with its conjugation
     integer                        Z (IntegerRing of mpz_class)
@@ -62,6 +66,12 @@
   on the elements, the composition against EApply, and the group: the
   Frobenius of F_q of order f, the involution of a number field and of an
   imaginary quadratic field, the Galois group (Z / d)^* of Q(zeta_d).
+  For bigprime: the factors of the polynomial by FactorModQWithMultiplicity
+  are monic, irreducible (IsIrreducibleModP) and their product with the
+  multiplicities is the polynomial made monic; for p < 2^64 they are those
+  of PrimeField; the resultant is multiplicative (Res(g, a b) = Res(g, a)
+  Res(g, b)), Res(g, a) is zero exactly when the factor g divides a, and
+  Res(g, c) = c^(deg g) for a constant c.
 
   Usage: Test_RingDescriptions <case file> [elements per ring, default 12]
  */
@@ -272,6 +282,114 @@ PolyQ PolyOfCoeffs(std::vector<int64_t> const &c, PolyRingQ const &R) {
   return PolyFromCoeffs(std::move(cr), R);
 }
 
+std::vector<mpz_class> RandomBigResidues(size_t n, mpz_class const &p,
+                                         TestState &st) {
+  std::vector<mpz_class> res(n);
+  for (auto &x : res) {
+    // a combination of 64-bit draws, reduced modulo p
+    mpz_class v(0);
+    for (int i = 0; i < 4; i++) {
+      v = v * mpz_class("18446744073709551616") +
+          mpz_class(std::to_string(st.gen()));
+    }
+    x = EFromInteger(v, PrimeFieldInt<mpz_class>{p});
+  }
+  return res;
+}
+
+void TestBigPrime(mpz_class const &p, std::vector<mpz_class> const &c,
+                  size_t n_elt, TestState &st) {
+  using TPoly = Polynomial<mpz_class>;
+  PrimeFieldInt<mpz_class> F{p};
+  std::vector<mpz_class> l = RandomBigResidues(n_elt, p, st);
+  l.push_back(mpz_class(0));
+  CheckRingAxioms(F, l, true, st);
+  CheckHash(F, l, st);
+  CheckFieldAxioms(F, l, st);
+  if (c.size() < 2) {
+    return;
+  }
+  PolynomialRing<PrimeFieldInt<mpz_class>> R{F};
+  std::vector<mpz_class> cr;
+  for (auto const &x : c) {
+    cr.push_back(EFromInteger(x, F));
+  }
+  TPoly f = PolyFromCoeffs(std::move(cr), R);
+  std::vector<PolyFactorMult<mpz_class>> fac = FactorModQWithMultiplicity(f, R);
+  TPoly prod = EOne(R);
+  for (auto const &fm : fac) {
+    st.check(fm.factor.lead() == 1, "a factor is monic");
+    st.check(IsIrreducibleModP(fm.factor, R), "a factor is irreducible");
+    for (int i = 0; i < fm.mult; i++) {
+      prod = EMul(prod, fm.factor, R);
+    }
+  }
+  st.check(EEqual(prod, PolyMonic(f, R), R),
+           "the product of the factors is the polynomial");
+  if (p < mpz_class("18446744073709551616")) {
+    // the same factors as over PrimeField
+    T_small_prime p_u = std::stoull(p.get_str());
+    PolyRingQ Rq = MakePolyRingQ(p_u);
+    std::vector<T_residue> cq;
+    for (auto const &x : f) {
+      cq.push_back(std::stoull(x.get_str()));
+    }
+    std::vector<PolyQFactor> facq =
+        FactorModQWithMultiplicity(PolyFromCoeffs(std::move(cq), Rq), Rq);
+    auto key = [](std::vector<std::string> v) {
+      std::sort(v.begin(), v.end());
+      return v;
+    };
+    std::vector<std::string> s1, s2;
+    for (auto const &fm : fac) {
+      std::string w = std::to_string(fm.mult);
+      for (auto const &x : fm.factor) {
+        w += " " + x.get_str();
+      }
+      s1.push_back(w);
+    }
+    for (auto const &fm : facq) {
+      std::string w = std::to_string(fm.mult);
+      for (auto const &x : fm.factor) {
+        w += " " + std::to_string(x);
+      }
+      s2.push_back(w);
+    }
+    st.check(key(s1) == key(s2), "the factors of PrimeFieldInt and PrimeField");
+  }
+  for (auto const &fm : fac) {
+    TPoly const &g = fm.factor;
+    std::vector<TPoly> l_a;
+    for (size_t i = 0; i < n_elt; i++) {
+      l_a.push_back(PolyFromCoeffs(
+          RandomBigResidues(static_cast<size_t>(st.uniform(1, g.degree() + 2)), p, st), R));
+    }
+    for (auto const &a : l_a) {
+      if (a.size() == 0) {
+        continue;
+      }
+      mpz_class ra = PolyResultant(g, a, R);
+      st.check(ra == 0 || ra == EFromInteger(ra, F), "the resultant is reduced");
+      st.check((ra == 0) == (PolyRem(a, g, R).size() == 0),
+               "Res(g, a) = 0 iff g divides a");
+      for (auto const &b : l_a) {
+        if (b.size() == 0) {
+          continue;
+        }
+        st.check(PolyResultant(g, EMul(a, b, R), R) ==
+                     EMul(ra, PolyResultant(g, b, R), F),
+                 "Res(g, a b) = Res(g, a) Res(g, b)");
+      }
+    }
+    mpz_class c0 = l[0];
+    if (c0 != 0) {
+      st.check(PolyResultant(g, PolyConstant(c0, R), R) ==
+                   EPow(c0, static_cast<uint64_t>(g.degree()), F),
+               "Res(g, c) = c^(deg g)");
+    }
+  }
+}
+
 void TestNumberField(NumberField<mpq_class> const &K,
                      std::vector<FieldAutomorphism<mpq_class>> const &l_aut,
                      size_t n_elt, TestState &st) {
@@ -315,6 +433,17 @@ void RunCase(std::string const &line, size_t n_elt, TestState &st) {
       CheckFieldAxioms(F, l, st);
       CheckBezout(F, l, st);
     }
+    return;
+  }
+  if (kind == "bigprime") {
+    std::string tok;
+    is >> tok;
+    mpz_class p(tok);
+    std::vector<mpz_class> c;
+    while (is >> tok) {
+      c.push_back(mpz_class(tok));
+    }
+    TestBigPrime(p, c, n_elt, st);
     return;
   }
   if (kind == "finite" || kind == "quotient" || kind == "polynomial") {

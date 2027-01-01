@@ -46,3 +46,13 @@ imagquadint -4
 imagquadint -11
 imagquadint -19
 imagquadint -163
+# F_p by PrimeFieldInt, and a factorization modulo p: x^3 + 1 modulo 101
+# and modulo 2^64 - 59 (against PrimeField), Phi_5 modulo 11783441851,
+# (x - 1)^2 (x^2 + 1) and x^6 + 3 x + 7 modulo 2^89 - 1, x^4 + x + 1
+# modulo 2
+bigprime 101 1 0 0 1
+bigprime 18446744073709551557 1 0 0 1
+bigprime 11783441851 1 1 1 1 1
+bigprime 618970019642690137449562111 1 -2 2 -2 1
+bigprime 618970019642690137449562111 7 3 0 0 0 0 1
+bigprime 2 1 1 0 0 1

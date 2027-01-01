@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iostream>
+#include <type_traits>
 #include <utility>
 #include <vector>
 // clang-format on
@@ -332,16 +333,67 @@ bool EEqual(Polynomial<typename K::Elt> const &a,
   return EEqual(a, b, Q.ring);
 }
 
-// a^e modulo m, a of any degree
-template <FieldDescription K>
+// a^e modulo m, a of any degree, the exponent e >= 0 a machine integer or
+// a big integer (the p of a PrimeFieldInt)
+template <FieldDescription K, typename Te>
 Polynomial<typename K::Elt> PolyPowMod(Polynomial<typename K::Elt> const &a,
-                                       uint64_t e,
+                                       Te const &e,
                                        Polynomial<typename K::Elt> const &m,
                                        PolynomialRing<K> const &R) {
   PolynomialQuotient<K> Q{R, m};
-  return EPow(PolyRem(a, m, R), e, Q);
+  if constexpr (std::is_integral_v<Te>) {
+    return EPow(PolyRem(a, m, R), static_cast<uint64_t>(e), Q);
+  } else {
+    return EPow(PolyRem(a, m, R), e, Q);
+  }
 }
 
+/*
+  The resultant Res(a, b) = lc(a)^(deg b) prod_{a(r) = 0} b(r), a and b
+  nonzero, by the Euclidean algorithm: Res(a, b) = (-1)^(deg a deg b)
+  lc(b)^(deg a - deg r) Res(b, r), r the remainder of a modulo b, and
+  Res(a, c) = c^(deg a) for a constant c. For g monic irreducible over F_p
+  and b prime to g, it is the norm from F_p[x] / (g) to F_p of the class of
+  b.
+
+  Reference: H. Cohen, A Course in Computational Algebraic Number Theory,
+  GTM 138, Springer, 1993. (Section 3.3.1, Algorithm 3.3.7 for the
+  Euclidean resultant over a field)
+ */
+template <FieldDescription K>
+typename K::Elt PolyResultant(Polynomial<typename K::Elt> a,
+                              Polynomial<typename K::Elt> b,
+                              PolynomialRing<K> const &R) {
+#ifdef SANITY_CHECK_RING_POLYNOMIAL
+  if (a.size() == 0 || b.size() == 0) {
+    std::cerr << "RPOLY: the resultant of a zero polynomial\n";
+    throw TerminalException{1};
+  }
+#endif
+  typename K::Elt res = EOne(R.base);
+  while (true) {
+    int da = a.degree();
+    int db = b.degree();
+    if (db == 0) {
+      return EMul(res, EPow(b.c[0], static_cast<uint64_t>(da), R.base),
+                  R.base);
+    }
+    Polynomial<typename K::Elt> r = PolyRem(a, b, R);
+    if (r.size() == 0) {
+      return EZero(R.base);
+    }
+    if ((da % 2 != 0) && (db % 2 != 0)) {
+      res = ENeg(res, R.base);
+    }
+    res = EMul(res,
+               EPow(b.lead(), static_cast<uint64_t>(da - r.degree()), R.base),
+               R.base);
+    a = std::move(b);
+    b = std::move(r);
+  }
+}
+
+static_assert(FieldDescription<PrimeFieldInt<int64_t>>);
 static_assert(HashableRingDescription<PolynomialRing<PrimeField>>);
 static_assert(HashableRingDescription<PolynomialQuotient<PrimeField>>);
 static_assert(RingDescription<PolynomialRing<PrimeField>>);

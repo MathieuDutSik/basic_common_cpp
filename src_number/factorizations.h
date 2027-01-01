@@ -7,6 +7,8 @@
 #include "ResidueArithmetic.h"
 #include <algorithm>
 #include <concepts>
+#include <cstddef>
+#include <iostream>
 #include <limits>
 #include <map>
 #include <optional>
@@ -15,8 +17,32 @@
 #include <vector>
 // clang-format on
 
+/*
+  A nontrivial factor of the composite number N > 1, or nothing, by the rho
+  method of Pollard in the variant of Brent: the sequence y <- y^2 + c
+  modulo N, the differences |x - y| with the x of the powers of 2
+  multiplied modulo N and one gcd per block of RHO_POLLARD_BLOCK steps
+  instead of one per step, the block being run again one step at a time
+  when its gcd is N. A sequence whose gcd is N even then is started again
+  with the next c, for RHO_POLLARD_N_CONSTANT values of c; nothing after
+  that (on a prime N the sequence only ends when it cycles, after about
+  sqrt(N) steps: the caller tests the primality first).
+
+  Reference: R. P. Brent, An improved Monte Carlo factorization algorithm,
+  BIT 20 (1980), 176-184.
+ */
+// The block of steps between two gcds: a gcd of two numbers of the size of
+// N costs about as much as a hundred products modulo N, so that the gcds
+// are then a small part of the time, while a block that overshoots the
+// period costs at most that many steps again.
+inline constexpr size_t RHO_POLLARD_BLOCK = 128;
+// The constants c tried: a sequence fails (gcd N for every step of a
+// block) with a probability of the order of 1 / (smallest prime of N), so
+// that a second c is rarely needed; 20 is a margin.
+inline constexpr int RHO_POLLARD_N_CONSTANT = 20;
+
 template <typename T>
-std::pair<bool, T> rho_pollard_factorize(T const &number) {
+std::optional<T> rho_pollard_factorize(T const &number) {
   static_assert(is_implementation_of_Z<T>::value, "Requires T to be a Z ring");
 #ifdef SANITY_CHECK_FACTORIZATION
   if (number == 0) {
@@ -25,25 +51,52 @@ std::pair<bool, T> rho_pollard_factorize(T const &number) {
     throw TerminalException{1};
   }
 #endif
-  T count;
-  T x_fixed = 2, x = 2, size = 2, factor, diff;
-  do {
-    count = size;
-    do {
-      ResInt_Kernel(x * x + 1, number, x);
-      diff = x - x_fixed;
-      if (diff < 0)
-        diff = -diff;
-      factor = GcdPair(diff, number);
-    } while (--count > 0 && factor == 1);
-    size *= 2;
-    x_fixed = x;
-  } while (factor == 1);
-  if (factor == number) {
-    return {false, -1};
-  } else {
-    return {true, factor};
+  auto abs_diff = [](T const &a, T const &b) -> T {
+    T d = a - b;
+    if (d < 0) {
+      d = -d;
+    }
+    return d;
+  };
+  for (int i_c = 1; i_c <= RHO_POLLARD_N_CONSTANT; i_c++) {
+    T c(i_c);
+    auto step = [&](T const &v) -> T {
+      T w;
+      ResInt_Kernel(T(v * v + c), number, w);
+      return w;
+    };
+    T y(2), x(2), ys(2), q(1), g(1);
+    size_t r = 1;
+    while (g == 1) {
+      x = y;
+      for (size_t i = 0; i < r; i++) {
+        y = step(y);
+      }
+      size_t k = 0;
+      while (k < r && g == 1) {
+        ys = y;
+        size_t len = std::min(RHO_POLLARD_BLOCK, r - k);
+        for (size_t i = 0; i < len; i++) {
+          y = step(y);
+          ResInt_Kernel(T(q * abs_diff(x, y)), number, q);
+        }
+        g = GcdPair(q, number);
+        k += len;
+      }
+      r *= 2;
+    }
+    if (g == number) {
+      // the block again, one gcd per step, from its start ys
+      do {
+        ys = step(ys);
+        g = GcdPair(abs_diff(x, ys), number);
+      } while (g == 1);
+    }
+    if (g != number) {
+      return g;
+    }
   }
+  return {};
 }
 
 template <typename T> std::vector<T> successive_division_factorize(T const &N) {
@@ -207,9 +260,9 @@ template <typename T> std::vector<T> Kernel_FactorsInt(T const &N) {
   if (opt && *opt) {
     return {N};
   }
-  std::pair<bool, T> epair = rho_pollard_factorize(N);
-  if (epair.first) {
-    T fact1 = epair.second;
+  std::optional<T> opt_fact = rho_pollard_factorize(N);
+  if (opt_fact) {
+    T fact1 = *opt_fact;
     T fact2 = QuoInt(N, fact1);
     std::vector<T> ListPrime = Kernel_FactorsInt(fact1);
     std::vector<T> V2 = Kernel_FactorsInt(fact2);

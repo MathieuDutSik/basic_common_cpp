@@ -6,7 +6,9 @@
 #include "ExpressionTemplate.h"
 #include "TemplateTraits.h"
 #include "factorizations.h"
+#include "NumberTheoryModular.h"
 #include "ResidueArithmetic.h"
+#include <iostream>
 #include <limits>
 #include <map>
 #include <utility>
@@ -159,8 +161,65 @@ std::optional<T> find_quadratic_residue_exhaustive(T const &a_in,
   - p = 2: u = 1 modulo 8 is needed (modulo 4 for e = 2, nothing for e =
     1), and y = 1 is corrected bit by bit, y <- y + 2^(j-1) when y^2 != u
     modulo 2^(j+1).
-  A prime beyond the word size falls back on the exhaustive search.
+  A prime beyond the machine residues (int64_t) takes the same
+  steps in T: Tonelli-Shanks by find_quadratic_residue_prime_int, the
+  inverse of 2 y by mod_inv.
  */
+/*
+  A square root of a modulo the odd prime p, in T, or nothing (Euler's
+  criterion): the algorithm of Tonelli and Shanks, p - 1 = q 2^s with q
+  odd, z a non residue (the first one by the Jacobi symbol), for the
+  primes beyond the machine residues of ResSqrtPrime.
+
+  Reference: H. Cohen, A Course in Computational Algebraic Number Theory,
+  GTM 138, Springer, 1993. (Algorithm 1.5.1)
+ */
+template <typename T>
+std::optional<T> find_quadratic_residue_prime_int(T const &a_in, T const &p) {
+  static_assert(is_implementation_of_Z<T>::value, "Requires T to be a Z ring");
+  T one(1), two(2);
+  T a = ResInt(a_in, p);
+  if (a == 0) {
+    return T(0);
+  }
+  T pm1 = p - one;
+  if (power_modulo(a, QuoInt(pm1, two), p) != one) {
+    return {};
+  }
+  T q = pm1;
+  size_t s = 0;
+  while (ResInt(q, two) == 0) {
+    q = QuoInt(q, two);
+    s++;
+  }
+  T z(2);
+  while (jacobi_symbol(z, p) != -1) {
+    z += one;
+  }
+  T c = power_modulo(z, q, p);
+  T x = power_modulo(a, QuoInt(T(q + one), two), p);
+  T t = power_modulo(a, q, p);
+  size_t m = s;
+  while (t != one) {
+    // the least i with t^(2^i) = 1, i < m
+    size_t i = 0;
+    T t2 = t;
+    while (t2 != one) {
+      t2 = ResInt(T(t2 * t2), p);
+      i++;
+    }
+    T b = c;
+    for (size_t j = 0; j + i + 1 < m; j++) {
+      b = ResInt(T(b * b), p);
+    }
+    x = ResInt(T(x * b), p);
+    c = ResInt(T(b * b), p);
+    t = ResInt(T(t * c), p);
+    m = i;
+  }
+  return x;
+}
+
 template <typename T>
 std::optional<T> find_quadratic_residue_prime_power(T const &a_in, T const &p,
                                                     size_t k) {
@@ -204,17 +263,25 @@ std::optional<T> find_quadratic_residue_prime_power(T const &a_in, T const &p,
       pow2 *= two;
     }
   } else {
+    // the residues go through int64_t below (the static_cast of
+    // kMaxResidueModulus = 2^64 - 1 to int64_t was -1, which sent every odd
+    // prime to the search in T)
     if (p > UniversalScalarConversion<T, int64_t>(
-                static_cast<int64_t>(kMaxResidueModulus))) {
-      T pe(1);
-      for (size_t i = 0; i < e; i++) {
-        pe *= p;
-      }
-      std::optional<T> opt = find_quadratic_residue_exhaustive(u, pe);
-      if (!opt) {
+                std::numeric_limits<int64_t>::max())) {
+      std::optional<T> y0 = find_quadratic_residue_prime_int(u, p);
+      if (!y0) {
         return {};
       }
-      y = *opt;
+      y = *y0;
+      T inv2y = mod_inv(T(two * y), p);
+      T pj = p;
+      for (size_t j = 1; j < e; j++) {
+        // y^2 = u modulo p^j
+        T t = QuoInt(T(y * y - u), pj);
+        T c = ResInt(T(t * inv2y), p);
+        y -= c * pj;
+        pj *= p;
+      }
     } else {
       T_residue p_r =
           static_cast<T_residue>(UniversalScalarConversion<int64_t, T>(p));
@@ -234,7 +301,15 @@ std::optional<T> find_quadratic_residue_prime_power(T const &a_in, T const &p,
       }
     }
   }
-  return ResInt(scale * y, pk);
+  T res = ResInt(T(scale * y), pk);
+#ifdef SANITY_CHECK_QUADRATIC_RESIDUE
+  if (ResInt(T(res * res - a), pk) != 0) {
+    std::cerr << "QUADRES: the square root modulo " << p << "^" << k
+              << " is wrong\n";
+    throw TerminalException{1};
+  }
+#endif
+  return res;
 }
 
 template <typename T>

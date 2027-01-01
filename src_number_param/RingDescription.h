@@ -2,12 +2,16 @@
 #ifndef SRC_NUMBER_PARAM_RINGDESCRIPTION_H_
 #define SRC_NUMBER_PARAM_RINGDESCRIPTION_H_
 // clang-format off
+#include "ExceptionsFunc.h"
+#include "NumberTheoryCommon.h"
 #include "ResidueArithmetic.h"
 #include "RustHash.h"
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iostream>
+#include <type_traits>
 // clang-format on
 
 /*
@@ -72,6 +76,25 @@ typename R::Elt EPow(typename R::Elt a, uint64_t e, R const &r) {
       res = EMul(res, a, r);
     }
     e >>= 1;
+    if (e > 0) {
+      a = EMul(a, a, r);
+    }
+  }
+  return res;
+}
+
+// a^e for an exponent e >= 0 of a big integer type (mpz_class), such as the
+// (p - 1) / 2 and the p of a PrimeFieldInt
+template <RingDescription R, typename Tint>
+  requires(!std::is_integral_v<Tint>)
+typename R::Elt EPow(typename R::Elt a, Tint e, R const &r) {
+  typename R::Elt res = EOne(r);
+  Tint two(2);
+  while (e > 0) {
+    if (ResInt(e, two) == 1) {
+      res = EMul(res, a, r);
+    }
+    e = QuoInt(e, two);
     if (e > 0) {
       a = EMul(a, a, r);
     }
@@ -150,6 +173,81 @@ inline bool EEqual(T_residue a, T_residue b, PrimeField const &) {
 template <typename Tint>
 T_residue EFromInteger(Tint const &x, PrimeField const &F) {
   return ResModOf(x, F.p);
+}
+inline T_small_prime ECharacteristic(PrimeField const &F) { return F.p; }
+
+/*
+  F_p for a prime p of the integer type Tint (mpz_class), its elements the
+  residues in [0, p): the field of PrimeField for the primes beyond the
+  machine residues, which the algorithms written for a FieldDescription
+  (the polynomials of RingPolynomial.h, their factorization in
+  ScalarPolynomialModQ.h) take as well. PrimeField remains the fast one
+  where p fits. The primality is not checked.
+ */
+template <typename Tint> struct PrimeFieldInt {
+  using Elt = Tint;
+  static constexpr bool is_field = true;
+  Tint p;
+};
+template <typename Tint> Tint EZero(PrimeFieldInt<Tint> const &) {
+  return Tint(0);
+}
+template <typename Tint> Tint EOne(PrimeFieldInt<Tint> const &) {
+  return Tint(1);
+}
+template <typename Tint>
+Tint EAdd(Tint const &a, Tint const &b, PrimeFieldInt<Tint> const &F) {
+  Tint s = a + b;
+  if (s >= F.p) {
+    s -= F.p;
+  }
+  return s;
+}
+template <typename Tint>
+Tint ESub(Tint const &a, Tint const &b, PrimeFieldInt<Tint> const &F) {
+  Tint s = a - b;
+  if (s < 0) {
+    s += F.p;
+  }
+  return s;
+}
+template <typename Tint> Tint ENeg(Tint const &a, PrimeFieldInt<Tint> const &F) {
+  if (a == 0) {
+    return Tint(0);
+  }
+  return F.p - a;
+}
+// the residue in [0, p) of an integer of any type and sign
+template <typename Tint, typename Tx>
+Tint EFromInteger(Tx const &x, PrimeFieldInt<Tint> const &F) {
+  Tint r = ResInt(UniversalScalarConversion<Tint, Tx>(x), F.p);
+  if (r < 0) {
+    r += F.p;
+  }
+  return r;
+}
+template <typename Tint>
+Tint EMul(Tint const &a, Tint const &b, PrimeFieldInt<Tint> const &F) {
+  return ResInt(Tint(a * b), F.p);
+}
+template <typename Tint> Tint EInv(Tint const &a, PrimeFieldInt<Tint> const &F) {
+  if (a == 0) {
+    std::cerr << "RING: the zero of F_p has no inverse\n";
+    throw TerminalException{1};
+  }
+  return mod_inv(a, F.p);
+}
+template <typename Tint>
+bool EIsZero(Tint const &a, PrimeFieldInt<Tint> const &) {
+  return a == 0;
+}
+template <typename Tint>
+bool EEqual(Tint const &a, Tint const &b, PrimeFieldInt<Tint> const &) {
+  return a == b;
+}
+template <typename Tint>
+Tint const &ECharacteristic(PrimeFieldInt<Tint> const &F) {
+  return F.p;
 }
 
 /*

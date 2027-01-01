@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iostream>
+#include <type_traits>
 #include <utility>
 #include <vector>
 // clang-format on
@@ -63,25 +64,31 @@ inline PolyQ PolyReduceSigned(PolyZ<Tint> const &a, PolyRingQ const &R) {
   The irreducible factors (monic) of the squarefree g modulo q, all of
   degree f, by the equal degree splitting of Cantor and Zassenhaus (q odd)
   or by the trace map (q = 2). The random polynomials are replaced by a
-  deterministic sequence, which splits as well.
+  deterministic sequence, which splits as well. The field is F_q, q a
+  machine prime (PrimeField) or a big one (PrimeFieldInt).
  */
-inline std::vector<PolyQ> EqualDegreeFactorization(PolyQ const &g, int f,
-                                                   PolyRingQ const &R) {
-  T_small_prime q = R.base.p;
+template <FieldDescription K>
+std::vector<Polynomial<typename K::Elt>>
+EqualDegreeFactorization(Polynomial<typename K::Elt> const &g, int f,
+                         PolynomialRing<K> const &R) {
+  using TPoly = Polynomial<typename K::Elt>;
+  auto const &q = ECharacteristic(R.base);
   int deg = g.degree();
   if (deg == f) {
     return {PolyMonic(g, R)};
   }
-  PolyQ one = EOne(R);
+  TPoly one = EOne(R);
   for (uint64_t c = 1;; c++) {
     // r = x^{1 + c mod deg} + c, a varied family of polynomials
-    std::vector<T_residue> rc(2 + UniversalScalarConversion<size_t, uint64_t>(c % deg), 0);
-    rc.back() = 1;
-    rc[0] = c % q;
-    PolyQ r = PolyFromCoeffs(std::move(rc), R);
-    PolyQ h;
+    std::vector<typename K::Elt> rc(
+        2 + UniversalScalarConversion<size_t, uint64_t>(c % UniversalScalarConversion<uint64_t, int>(deg)),
+        EZero(R.base));
+    rc.back() = EOne(R.base);
+    rc[0] = EFromInteger(c, R.base);
+    TPoly r = PolyFromCoeffs(std::move(rc), R);
+    TPoly h;
     if (q == 2) {
-      PolyQ t = PolyRem(r, g, R);
+      TPoly t = PolyRem(r, g, R);
       h = t;
       for (int i = 1; i < f; i++) {
         t = PolyRem(EMul(t, t, R), g, R);
@@ -89,8 +96,9 @@ inline std::vector<PolyQ> EqualDegreeFactorization(PolyQ const &g, int f,
       }
     } else {
       // r^{(q^f - 1)/2} = prod_{i < f} (r^{(q-1)/2})^{q^i}, which keeps the
-      // exponents within 64 bits
-      PolyQ t = PolyPowMod(r, (q - 1) / 2, g, R);
+      // exponents within those of q
+      std::remove_cvref_t<decltype(q)> half = (q - 1) / 2;
+      TPoly t = PolyPowMod(r, half, g, R);
       h = one;
       for (int i = 0; i < f; i++) {
         h = PolyRem(EMul(h, t, R), g, R);
@@ -98,11 +106,11 @@ inline std::vector<PolyQ> EqualDegreeFactorization(PolyQ const &g, int f,
       }
       h = ESub(h, one, R);
     }
-    PolyQ dgc = PolyGcd(g, h, R);
+    TPoly dgc = PolyGcd(g, h, R);
     int dd = dgc.degree();
     if (dd > 0 && dd < deg) {
-      std::vector<PolyQ> res = EqualDegreeFactorization(dgc, f, R);
-      std::vector<PolyQ> res2 =
+      std::vector<TPoly> res = EqualDegreeFactorization(dgc, f, R);
+      std::vector<TPoly> res2 =
           EqualDegreeFactorization(PolyDivRem(g, dgc, R).quo, f, R);
       res.insert(res.end(), res2.begin(), res2.end());
       return res;
@@ -187,35 +195,39 @@ inline PolyZ<Tint> PolyZMul(PolyZ<Tint> const &a, PolyZ<Tint> const &b) {
 }
 
 // An irreducible factor of a polynomial modulo q and its multiplicity.
-struct PolyQFactor {
-  PolyQ factor;
+template <typename TElt> struct PolyFactorMult {
+  Polynomial<TElt> factor;
   int mult;
 };
+using PolyQFactor = PolyFactorMult<T_residue>;
 
 // The distinct irreducible factors of f modulo q with their multiplicities.
-inline std::vector<PolyQFactor>
-FactorModQWithMultiplicity(PolyQ const &f_in, PolyRingQ const &R) {
-  T_small_prime q = R.base.p;
-  PolyQ f = PolyMonic(f_in, R);
-  std::vector<PolyQFactor> res;
-  PolyQ rem = f;
+template <FieldDescription K>
+std::vector<PolyFactorMult<typename K::Elt>>
+FactorModQWithMultiplicity(Polynomial<typename K::Elt> const &f_in,
+                           PolynomialRing<K> const &R) {
+  using TPoly = Polynomial<typename K::Elt>;
+  auto const &q = ECharacteristic(R.base);
+  TPoly f = PolyMonic(f_in, R);
+  std::vector<PolyFactorMult<typename K::Elt>> res;
+  TPoly rem = f;
   int deg = f.degree();
-  PolyQ xpol = PolyMonomial(1, R);
+  TPoly xpol = PolyMonomial(1, R);
   // y = x^{q^k} modulo rem, kept from one k to the next: rem only loses
   // factors, so x^{q^{k-1}} modulo the old rem is also one modulo the new
-  PolyQ y = xpol;
+  TPoly y = xpol;
   for (int k = 1; k <= deg && rem.degree() > 0; k++) {
     // x^{q^k} - x modulo rem: the product of the irreducible factors of
     // degree dividing k, the smaller ones being already removed
     y = PolyPowMod(y, q, rem, R);
-    PolyQ g = PolyGcd(ESub(y, xpol, R), rem, R);
+    TPoly g = PolyGcd(ESub(y, xpol, R), rem, R);
     if (g.degree() <= 0) {
       continue;
     }
     for (auto const &fac : EqualDegreeFactorization(g, k, R)) {
       int mult = 0;
       while (true) {
-        PolyDivision<T_residue> qr = PolyDivRem(rem, fac, R);
+        PolyDivision<typename K::Elt> qr = PolyDivRem(rem, fac, R);
         if (!EIsZero(qr.rem, R)) {
           break;
         }
@@ -230,8 +242,11 @@ FactorModQWithMultiplicity(PolyQ const &f_in, PolyRingQ const &R) {
 
 // Rabin's test of irreducibility over F_p (M. O. Rabin, Probabilistic
 // algorithms in finite fields, SIAM J. Comput. 9 (1980), 273-280).
-inline bool IsIrreducibleModP(PolyQ const &f, PolyRingQ const &R) {
-  T_small_prime p = R.base.p;
+template <FieldDescription K>
+bool IsIrreducibleModP(Polynomial<typename K::Elt> const &f,
+                       PolynomialRing<K> const &R) {
+  using TPoly = Polynomial<typename K::Elt>;
+  auto const &p = ECharacteristic(R.base);
   int d = f.degree();
   if (d <= 0) {
     return false;
@@ -239,9 +254,9 @@ inline bool IsIrreducibleModP(PolyQ const &f, PolyRingQ const &R) {
   if (d == 1) {
     return true;
   }
-  PolyQ x = PolyMonomial(1, R);
-  auto frob_power = [&](int e) -> PolyQ {
-    PolyQ y = x;
+  TPoly x = PolyMonomial(1, R);
+  auto frob_power = [&](int e) -> TPoly {
+    TPoly y = x;
     for (int i = 0; i < e; i++) {
       y = PolyPowMod(y, p, f, R);
     }
