@@ -289,6 +289,12 @@ inline bool NextCoefficientsModP(ModVector &coef, T_residue p) {
   return false;
 }
 
+// The overloads on an Eigen expression (see EvalMatrix in MatrixTypes.h).
+template <EigenDenseExpression Derived>
+ModMatrix ModMatrixOfMatrix(Derived const &M, T_residue mod) {
+  return ModMatrixOfMatrix(EvalMatrix(M), mod);
+}
+
 // clang-format off
 #endif  // SRC_MATRIX_MAT_MATRIXMODPRIME_H_
 // clang-format on

@@ -190,7 +190,7 @@ template <typename T> void process_hnf_mod_d(int n, int nb, bool big) {
       for (int c = 0; c < n; c++)
         Mext(m + r, c) = (r == c) ? D : T(0);
     MyMatrix<T> Href = ComputeRowHermiteNormalForm(Mext).second;
-    if (!TestEqualityMatrix(H, MyMatrix<T>(Href.topRows(n)))) {
+    if (!TestEqualityMatrix(H, Href.topRows(n))) {
       std::cerr << "RowHermiteNormalFormModD differs, D=" << D << " M=\n";
       WriteMatrix(std::cerr, M);
       throw TerminalException{1};

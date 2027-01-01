@@ -15,6 +15,7 @@
 #include "MAT_MatrixInverse.h"
 #include "MAT_MatrixRankmat.h"
 #include <optional>
+#include <type_traits>
 #include <vector>
 // clang-format on
 
@@ -56,8 +57,9 @@ std::optional<MyVector<T>> SolutionMatKernel(MyMatrix<T> const &eMat,
 
 template <typename T>
 requires is_ring_field<T>::value
-inline std::optional<MyVector<T>> SolutionMat(MyMatrix<T> const &eMat,
-                                              MyVector<T> const &eVect) {
+inline std::optional<MyVector<T>>
+SolutionMat(MyMatrix<T> const &eMat,
+            MyVector<std::type_identity_t<T>> const &eVect) {
   return SolutionMatKernel(eMat, eVect);
 }
 
@@ -68,7 +70,8 @@ inline std::optional<MyVector<T>> SolutionMat(MyMatrix<T> const &eMat,
 template <typename T>
 requires (!is_ring_field<T>::value)
 inline std::optional<MyVector<typename overlying_field<T>::field_type>>
-SolutionMat(MyMatrix<T> const &eMat, MyVector<T> const &eVect) {
+SolutionMat(MyMatrix<T> const &eMat,
+            MyVector<std::type_identity_t<T>> const &eVect) {
   using Tfield = typename overlying_field<T>::field_type;
   MyMatrix<Tfield> eMatF = UniversalMatrixConversion<Tfield, T>(eMat);
   MyVector<Tfield> eVectF = UniversalVectorConversion<Tfield, T>(eVect);

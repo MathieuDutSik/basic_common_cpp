@@ -3832,7 +3832,8 @@ inline MyMatrix<T> GetZbasis(MyMatrix<T> const &ListElement) {
   dimensional. But this requires a little bit of additional processing.
  */
 template <typename T>
-MyMatrix<T> IntersectionLattice(MyMatrix<T> const &M1, MyMatrix<T> const &M2) {
+MyMatrix<T> IntersectionLattice(MyMatrix<T> const &M1,
+                                MyMatrix<std::type_identity_t<T>> const &M2) {
   int dim1 = M1.rows();
   int dim2 = M2.rows();
   int n = M1.cols();
@@ -4270,6 +4271,49 @@ inline SelectionRowCol<T> TMat_SelectRowColRing(MyMatrix<T> const &Input) {
   MyMatrix<Tfield> NSP2 = RemoveFractionMatrix(src.NSP);
   MyMatrix<T> NSP3 = UniversalMatrixConversion<T, Tfield>(NSP2);
   return {src.TheRank, NSP3, src.ListColSelect, src.ListRowSelect};
+}
+
+// The overloads on an Eigen expression (see EvalMatrix in MatrixTypes.h).
+template <EigenDenseExpression Derived>
+MyMatrix<typename Derived::Scalar> NullspaceIntMat(Derived const &M) {
+  return NullspaceIntMat(EvalMatrix(M));
+}
+template <EigenDenseExpression Derived>
+MyMatrix<typename Derived::Scalar> NullspaceIntTrMat(Derived const &M) {
+  return NullspaceIntTrMat(EvalMatrix(M));
+}
+template <EigenDenseExpression Derived>
+bool IsIntegralMatrix(Derived const &M) {
+  return IsIntegralMatrix(EvalMatrix(M));
+}
+template <EigenDenseExpression Derived>
+MyMatrix<typename Derived::Scalar> GetZbasis(Derived const &M) {
+  return GetZbasis(EvalMatrix(M));
+}
+template <EigenDenseExpression Derived>
+std::vector<int> ColumnRankProfileModPrime(Derived const &M) {
+  return ColumnRankProfileModPrime(EvalMatrix(M));
+}
+template <EigenDenseExpression Derived>
+MyMatrix<typename Derived::Scalar> ComputeRowHermiteNormalForm_second(Derived const &M) {
+  return ComputeRowHermiteNormalForm_second(EvalMatrix(M));
+}
+template <EigenDenseExpression Derived>
+MyMatrix<typename Derived::Scalar>
+IntegralLeftKernelHermite(Derived const &M, int const &dim) {
+  return IntegralLeftKernelHermite(EvalMatrix(M), dim);
+}
+template <EigenDenseExpression Derived>
+bool IsIntegralVector(Derived const &V) {
+  return IsIntegralVector(EvalVector(V));
+}
+template <EigenDenseExpression Derived>
+MyVector<typename Derived::Scalar> RemoveFractionVector(Derived const &V) {
+  return RemoveFractionVector(EvalVector(V));
+}
+template <EigenDenseExpression Derived>
+MyVector<typename Derived::Scalar> ScalarCanonicalizationVector(Derived const &V) {
+  return ScalarCanonicalizationVector(EvalVector(V));
 }
 
 // clang-format off

@@ -333,6 +333,12 @@ MyMatrix<T> SubspaceCompletionRational(MyMatrix<T> const &M, int const &n) {
   return NullspaceTrMat(M);
 }
 
+// The overloads on an Eigen expression (see EvalMatrix in MatrixTypes.h).
+template <EigenDenseExpression Derived>
+MyMatrix<typename Derived::Scalar> NullspaceMat(Derived const &M) {
+  return NullspaceMat(EvalMatrix(M));
+}
+
 // clang-format off
 #endif  // SRC_MATRIX_MAT_MATRIXNULLSPACE_H_
 // clang-format on

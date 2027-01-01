@@ -1024,7 +1024,7 @@ MyVector<T> VectorMatrix(MyVector<T> const &eVect, MyMatrix<T> const &eMat) {
 
 template <typename T>
 void AssignMatrixRow(MyMatrix<T> &eMat, int const &iRow,
-                     MyVector<T> const &eVect) {
+                     MyVector<std::type_identity_t<T>> const &eVect) {
   int nbCol = eMat.cols();
 #ifdef SANITY_CHECK_MAT_MATRIX
   int n = eVect.size();
@@ -1551,7 +1551,8 @@ bool TestEquality(MyVector<T> const &V1, MyVector<T> const &V2) {
 }
 
 template <typename T>
-bool TestEqualityMatrix(MyMatrix<T> const &M1, MyMatrix<T> const &M2) {
+bool TestEqualityMatrix(MyMatrix<T> const &M1,
+                        MyMatrix<std::type_identity_t<T>> const &M2) {
   int n1 = M1.size();
   int n2 = M2.size();
   if (n1 != n2)
@@ -1809,7 +1810,8 @@ template <typename T> MyMatrix<T> ExtendToBasis(MyMatrix<T> const &M) {
 }
 
 template <typename T>
-MyMatrix<T> Concatenate(MyMatrix<T> const &eMat1, MyMatrix<T> const &eMat2) {
+MyMatrix<T> Concatenate(MyMatrix<T> const &eMat1,
+                        MyMatrix<std::type_identity_t<T>> const &eMat2) {
   int nbRow1 = eMat1.rows();
   int nbRow2 = eMat2.rows();
   int nbCol1 = eMat1.cols();
@@ -1831,7 +1833,8 @@ MyMatrix<T> Concatenate(MyMatrix<T> const &eMat1, MyMatrix<T> const &eMat2) {
 }
 
 template <typename T>
-MyMatrix<T> ConcatenateMatVec(MyMatrix<T> const &M, MyVector<T> const &V) {
+MyMatrix<T> ConcatenateMatVec(MyMatrix<T> const &M,
+                              MyVector<std::type_identity_t<T>> const &V) {
   int nbRow = M.rows();
   int nbColM = M.cols();
   int nbCol = V.size();
@@ -2810,6 +2813,28 @@ template <typename T> MyVector<T> GetDiagonal(MyMatrix<T> const &M) {
 #ifdef ENABLE_FLINT_SUPPORT
 #include "MAT_MatrixFlint.h"
 #endif
+
+// The overloads on an Eigen expression (see EvalMatrix in MatrixTypes.h).
+template <EigenDenseExpression Derived>
+bool IsZeroMatrix(Derived const &M) {
+  return IsZeroMatrix(EvalMatrix(M));
+}
+template <EigenDenseExpression Derived>
+std::string StringMatrixGAP(Derived const &M) {
+  return StringMatrixGAP(EvalMatrix(M));
+}
+template <EigenDenseExpression Derived>
+void WriteMatrix(std::ostream &os, Derived const &M) {
+  WriteMatrix(os, EvalMatrix(M));
+}
+template <EigenDenseExpression Derived>
+bool IsZeroVector(Derived const &V) {
+  return IsZeroVector(EvalVector(V));
+}
+template <EigenDenseExpression Derived>
+std::vector<typename Derived::Scalar> StdVectorFromVector(Derived const &V) {
+  return StdVectorFromVector(EvalVector(V));
+}
 
 // clang-format off
 #endif  // SRC_MATRIX_MAT_MATRIXFUND_H_

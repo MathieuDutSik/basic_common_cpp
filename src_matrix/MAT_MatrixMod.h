@@ -10,6 +10,7 @@
 #include <vector>
 #include <cmath>
 #include <map>
+#include <type_traits>
 #include <algorithm>
 #include <limits>
 // clang-format on
@@ -54,7 +55,8 @@ MyVector<Tmod> ModuloReductionVector(MyVector<T> const &V, T const &TheMod) {
 }
 
 template <typename T>
-MyVector<T> VectorMod(MyVector<T> const &V, T const &TheMod) {
+MyVector<T> VectorMod(MyVector<std::type_identity_t<T>> const &V,
+                      T const &TheMod) {
   int n = V.size();
   MyVector<T> Vret(n);
   for (int i = 0; i < n; i++)

@@ -339,6 +339,12 @@ template <typename T> T DeterminantMatPermutation(MyMatrix<T> const &A) {
   return TheDet;
 }
 
+// The overloads on an Eigen expression (see EvalMatrix in MatrixTypes.h).
+template <EigenDenseExpression Derived>
+typename Derived::Scalar DeterminantMat(Derived const &M) {
+  return DeterminantMat(EvalMatrix(M));
+}
+
 // clang-format off
 #endif  // SRC_MATRIX_MAT_MATRIXDETERMINANT_H_
 // clang-format on

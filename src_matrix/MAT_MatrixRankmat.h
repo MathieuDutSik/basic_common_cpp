@@ -69,6 +69,12 @@ inline int RankMat(MyMatrix<T> const &Input) {
   return rank;
 }
 
+// The overloads on an Eigen expression (see EvalMatrix in MatrixTypes.h).
+template <EigenDenseExpression Derived>
+int RankMat(Derived const &M) {
+  return RankMat(EvalMatrix(M));
+}
+
 // clang-format off
 #endif  // SRC_MATRIX_MAT_MATRIXRANKMAT_H_
 // clang-format on

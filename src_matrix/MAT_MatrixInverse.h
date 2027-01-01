@@ -482,6 +482,12 @@ template <typename T> MyMatrix<T> CongrMap(MyMatrix<T> const &eMat) {
   return TransposedMat(TheInv);
 }
 
+// The overloads on an Eigen expression (see EvalMatrix in MatrixTypes.h).
+template <EigenDenseExpression Derived>
+MyMatrix<typename Derived::Scalar> Inverse(Derived const &M) {
+  return Inverse(EvalMatrix(M));
+}
+
 // clang-format off
 #endif  // SRC_MATRIX_MAT_MATRIXINVERSE_H_
 // clang-format on
