@@ -51,7 +51,7 @@ jobs:
     - name: Build number theory tests
       run: |
         cd src_number
-        make Test_SquareRoot Test_Factorize Test_QuoInt Test_Operations Test_TypeBoostGmp Test_GetBit Test_QuadraticResidue Test_PrimeGenerator Test_SequenceApproximant Test_UnorderedMapMpzq Test_ComputePairGcdDot Test_RealCubicField Test_QuadField Test_Rational Test_PracticalInf Test_PrintStaticInfo Test_ModularRoots Test_ResidueArithmetic Test_Valuation Test_BPSW Test_MprealConversion
+        make Test_SquareRoot Test_Factorize Test_QuoInt Test_Operations Test_TypeBoostGmp Test_GetBit Test_QuadraticResidue Test_PrimeGenerator Test_SequenceApproximant Test_UnorderedMapMpzq Test_ComputePairGcdDot Test_RealCubicField Test_QuadField Test_Rational Test_PracticalInf Test_PrintStaticInfo Test_ModularRoots Test_ResidueArithmetic Test_Valuation Test_BPSW Test_Conversion Test_MprealConversion
 
     - name: Test_SquareRoot
       run: cd src_number && ./Test_SquareRoot
@@ -159,6 +159,9 @@ jobs:
     # the primality test beyond psi_13 (BPSW): Lucas pseudoprimes, psi_13, Mersenne primes
     - name: Test_BPSW
       run: cd src_number && ./Test_BPSW
+    # the boost rationals to mpq_class, with the boost headers included first
+    - name: Test_Conversion
+      run: cd src_number && ./Test_Conversion
 
     # the conversions between the integer and rational types and mpreal
     - name: Test_MprealConversion

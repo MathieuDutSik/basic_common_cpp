@@ -455,6 +455,16 @@ inline void TYPE_CONVERSION(stc<NT_BOOST_RAT> const &a1,
                             NT_BOOST_RAT &a2) {
   a2 = a1.val;
 }
+// To mpq_class, whatever the order of the includes: the target is a
+// template parameter, so that its construction is looked up where the
+// conversion is used, where gmpxx is known. The fraction goes through the
+// decimal writing of its numerator and denominator, which are coprime.
+template <typename T>
+  requires is_mpq_class<T>::value
+inline void TYPE_CONVERSION(stc<NT_BOOST_RAT> const &a1, T &a2) {
+  a2 = T(numerator(a1.val).str() + "/" + denominator(a1.val).str());
+  a2.canonicalize();
+}
 
 // int8_t as input
 
