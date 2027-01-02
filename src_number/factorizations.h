@@ -239,15 +239,134 @@ template <typename T> std::optional<bool> MillerRabinPrimality(T const &N) {
   return {};
 }
 
+/*
+  The strong Lucas test of the odd N > 1 that is not a square, with the
+  parameters of Selfridge: D the first of 5, -7, 9, -11, 13, ... with
+  Jacobi symbol (D / N) = -1, P = 1 and Q = (1 - D) / 4. With alpha, beta
+  the roots of x^2 - P x + Q, the Lucas sequences are
+  U_k = (alpha^k - beta^k) / (alpha - beta) and V_k = alpha^k + beta^k.
+  For a prime N with (D / N) = -1, alpha and beta are in F_{N^2} and
+  exchanged by the Frobenius, so that alpha / beta is of norm 1, in the
+  group of order N + 1. U_k = 0 is (alpha / beta)^k = 1, V_k = 0 is
+  (alpha / beta)^k = -1, so that with N + 1 = 2^s d, d odd, a prime has
+  U_d = 0 or V_{2^r d} = 0 for some 0 <= r < s modulo N, the analogue for
+  N + 1 of the strong test of Miller-Rabin for N - 1. So:
+  - false: N is composite, always exact.
+  - true: N is a strong Lucas probable prime.
+  The sequences are computed along the bits of d with
+  U_{2k} = U_k V_k, V_{2k} = V_k^2 - 2 Q^k,
+  U_{k+1} = (P U_k + V_k) / 2, V_{k+1} = (D U_k + P V_k) / 2,
+  the halving modulo the odd N being the one of x + N for an odd x.
+  The cost is that of two or three rounds of Miller-Rabin.
+  T must hold the products of two residues modulo N: IsPrime only calls
+  it beyond psi_13 > 2^81, where T is an integer type of unlimited size.
+
+  Reference: R. Baillie and S. Wagstaff, Lucas pseudoprimes, Math. Comp.
+  35 (1980), 1391-1417, Section 5 (the parameters, method A) and
+  Section 6 (the strong test).
+ */
+template <typename T> bool StrongLucasProbablePrime(T const &N) {
+  static_assert(is_implementation_of_Z<T>::value, "Requires T to be a Z ring");
+#ifdef SANITY_CHECK_FACTORIZATION
+  if (N < 3 || ResInt(N, T(2)) == 0) {
+    std::cerr << "FACT: StrongLucasProbablePrime needs an odd N > 1, N=" << N
+              << "\n";
+    throw TerminalException{1};
+  }
+#endif
+  // a square has no D with (D / N) = -1: the search would never end
+  std::optional<T> opt_root = exact_integer_root(N, 2);
+  if (opt_root) {
+    return false;
+  }
+  T D = 5;
+  while (true) {
+    int jac = jacobi_symbol(D, N);
+    if (jac == -1) {
+      break;
+    }
+    if (jac == 0) {
+      // gcd(D, N) > 1: N is composite unless N = |D|
+      T abs_D = (D < 0) ? T(-D) : D;
+      return N == abs_D;
+    }
+    D = (D > 0) ? T(-D - 2) : T(-D + 2);
+  }
+  T one = 1, two = 2;
+  T Q = QuoInt(T(one - D), T(4));
+  // gcd(N, Q) > 1 with N > |Q|: N is composite
+  T abs_Q = (Q < 0) ? T(-Q) : Q;
+  T g = GcdPair(abs_Q, N);
+  if (g != one && g != N) {
+    return false;
+  }
+  T D_res = ResInt(D, N), Q_res = ResInt(Q, N);
+  auto half = [&](T const &x) -> T {
+    if (ResInt(x, two) == one) {
+      return QuoInt(T(x + N), two);
+    }
+    return QuoInt(x, two);
+  };
+  T d = N + one;
+  int s = RemovePrimePower(d, two);
+  // the bits of d, the most significant one first
+  std::vector<bool> bits;
+  T e = d;
+  while (e > 0) {
+    bits.push_back(ResInt(e, two) == one);
+    e = QuoInt(e, two);
+  }
+  std::reverse(bits.begin(), bits.end());
+  // k = 1: U_1 = 1, V_1 = P = 1, Q^1 = Q
+  T U = one, V = one, Qk = Q_res;
+  for (size_t i = 1; i < bits.size(); i++) {
+    // k -> 2k
+    U = ResInt(T(U * V), N);
+    V = ResInt(T(V * V - two * Qk), N);
+    Qk = ResInt(T(Qk * Qk), N);
+    if (bits[i]) {
+      // k -> k + 1, with P = 1
+      T U_new = half(ResInt(T(U + V), N));
+      T V_new = half(ResInt(T(D_res * U + V), N));
+      U = U_new;
+      V = V_new;
+      Qk = ResInt(T(Qk * Q_res), N);
+    }
+  }
+  // now k = d
+  if (U == 0) {
+    return true;
+  }
+  for (int r = 0; r < s; r++) {
+    if (V == 0) {
+      return true;
+    }
+    V = ResInt(T(V * V - two * Qk), N);
+    Qk = ResInt(T(Qk * Qk), N);
+  }
+  return false;
+}
+
+/*
+  Primality of N. Below psi_13 the answer of MillerRabinPrimality is
+  exact. Beyond it, a number with no witness among the 13 bases, which
+  include 2, gets the strong Lucas test: the two make the test of Baillie,
+  Pomerance, Selfridge and Wagstaff (BPSW). It is exact below 2^64 and no
+  composite passing it is known; its answer is taken as the primality
+  beyond psi_13, with no certificate.
+
+  Reference: C. Pomerance, J. Selfridge and S. Wagstaff, The
+  pseudoprimes to 25 10^9, Math. Comp. 35 (1980), 1003-1026, and
+  R. Baillie and S. Wagstaff, Lucas pseudoprimes, Math. Comp. 35 (1980),
+  1391-1417.
+ */
 template <typename T> bool IsPrime(const T &N) {
   static_assert(is_implementation_of_Z<T>::value, "Requires T to be a Z ring");
   std::optional<bool> opt = MillerRabinPrimality(N);
   if (opt) {
     return *opt;
   }
-  // N beyond psi_13 with no witness: almost surely prime, proved by the
-  // divisions up to its square root
-  return successive_division_isprime(N);
+  return StrongLucasProbablePrime(N);
 }
 
 template <typename T> std::vector<T> Kernel_FactorsInt(T const &N) {
@@ -256,8 +375,7 @@ template <typename T> std::vector<T> Kernel_FactorsInt(T const &N) {
     return {};
   // a prime is returned at once: rho_pollard_factorize on a prime N only
   // stops when its sequence modulo N cycles, after about sqrt(N) steps
-  std::optional<bool> opt = MillerRabinPrimality(N);
-  if (opt && *opt) {
+  if (IsPrime(N)) {
     return {N};
   }
   std::optional<T> opt_fact = rho_pollard_factorize(N);
