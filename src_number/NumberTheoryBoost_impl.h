@@ -830,6 +830,84 @@ inline void NearestInteger(NT_BOOST_RAT const &xI,
   xO = numerator(xO_q);
 }
 
+/*
+  The try-types of NumberTheoryTryInt.h and the boost types, as for the gmp
+  types (NumberTheoryGmp.h). A value that does not fit into int64_t raises
+  TryIntException, on which the caller reruns the computation over the
+  exact type; a non-integral rational is an error. The conversions out of
+  the try-type are exact.
+ */
+template <class Pol>
+inline void TYPE_CONVERSION(stc<NT_BOOST_INT> const &a1, TryIntGen<Pol> &a2) {
+  if (a1.val > std::numeric_limits<int64_t>::max() ||
+      a1.val < std::numeric_limits<int64_t>::min())
+    throw TryIntException{1};
+  a2 = TryIntGen<Pol>(a1.val.template convert_to<int64_t>());
+}
+
+template <class Pol>
+inline void TYPE_CONVERSION(stc<NT_BOOST_RAT> const &a1, TryIntGen<Pol> &a2) {
+  NT_BOOST_INT a1_z;
+  TYPE_CONVERSION(a1, a1_z);
+  TYPE_CONVERSION(stc<NT_BOOST_INT>{a1_z}, a2);
+}
+
+template <class Pol>
+inline void TYPE_CONVERSION(stc<TryIntGen<Pol>> const &a1, NT_BOOST_INT &a2) {
+  a2 = NT_BOOST_INT(a1.val.get_const_val());
+}
+
+template <class Pol>
+inline void TYPE_CONVERSION(stc<TryIntGen<Pol>> const &a1, NT_BOOST_RAT &a2) {
+  a2 = NT_BOOST_RAT(a1.val.get_const_val());
+}
+
+template <class Pol>
+inline void FloorInteger(NT_BOOST_RAT const &xI, TryIntGen<Pol> &xO) {
+  TYPE_CONVERSION(stc<NT_BOOST_RAT>{NT_BOOST_FLOOR_RAT(xI)}, xO);
+}
+
+template <class Pol>
+inline void CeilInteger(NT_BOOST_RAT const &xI, TryIntGen<Pol> &xO) {
+  TYPE_CONVERSION(stc<NT_BOOST_RAT>{NT_BOOST_CEIL_RAT(xI)}, xO);
+}
+
+template <class Pol>
+inline void NearestInteger(NT_BOOST_RAT const &xI, TryIntGen<Pol> &xO) {
+  TYPE_CONVERSION(stc<NT_BOOST_RAT>{NearestInteger_rni(xI)}, xO);
+}
+
+/*
+  The gmpxx types and the boost types, whatever the order of the includes:
+  the gmpxx type is a template parameter (is_mpz_class, is_mpq_class), so
+  that its functions are looked up where the conversion is used. The values
+  go through their decimal writing; these conversions are for the group
+  orders and the masses, not for inner loops.
+ */
+template <typename T>
+  requires is_mpz_class<T>::value
+inline void TYPE_CONVERSION(stc<T> const &a1, NT_BOOST_INT &a2) {
+  a2 = NT_BOOST_INT(a1.val.get_str());
+}
+
+template <typename T>
+  requires(is_mpz_class<T>::value || is_mpq_class<T>::value)
+inline void TYPE_CONVERSION(stc<T> const &a1, NT_BOOST_RAT &a2) {
+  a2 = NT_BOOST_RAT(a1.val.get_str());
+}
+
+template <typename T>
+  requires is_mpz_class<T>::value
+inline void TYPE_CONVERSION(stc<NT_BOOST_INT> const &a1, T &a2) {
+  a2 = T(a1.val.str());
+}
+
+template <typename T>
+  requires is_mpq_class<T>::value
+inline void TYPE_CONVERSION(stc<NT_BOOST_INT> const &a1, T &a2) {
+  a2 = T(a1.val.str());
+}
+
 inline void set_to_infinity(NT_BOOST_RAT &x) {
   x = std::numeric_limits<uint64_t>::max();
 }
